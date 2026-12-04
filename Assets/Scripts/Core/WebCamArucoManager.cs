@@ -60,19 +60,48 @@ namespace CardGame.Core
         private readonly ArucoDetector _detector = new ArucoDetector();
         private readonly List<ArucoDetector.Detection> _detections = new List<ArucoDetector.Detection>();
 
+        private bool permissionBusy,paused,started;
+        private float nextMobileAnalysis;
         private System.Collections.IEnumerator Start()
         {
-            if (displayImage != null) _displayScale = displayImage.rectTransform.localScale;
-            _waitingForPermission = true;
-            if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
-                yield return Application.RequestUserAuthorization(UserAuthorization.WebCam);
-            _waitingForPermission = false;
-            if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
-            {
-                SetError("Webcam permission was denied.");
-                yield break;
+            started=true;if(displayImage!=null)_displayScale=displayImage.rectTransform.localScale;
+            yield return RequestCamera();
+        }
+        public void RetryCamera(){if(isActiveAndEnabled&&!permissionBusy)StartCoroutine(RequestCamera());}
+        private System.Collections.IEnumerator RequestCamera()
+        {
+            if(permissionBusy||paused)yield break;
+            permissionBusy=true;_waitingForPermission=true;LastError="";
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Camera)){
+                bool answered=false;
+                var callbacks=new UnityEngine.Android.PermissionCallbacks();
+                callbacks.PermissionGranted+=_=>answered=true;callbacks.PermissionDenied+=_=>answered=true;callbacks.PermissionRequestDismissed+=_=>answered=true;
+                UnityEngine.Android.Permission.RequestUserPermission(UnityEngine.Android.Permission.Camera,callbacks);
+                while(!answered)yield return null;
             }
-            StartCamera();
+            bool granted=UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Camera);
+#else
+            if(!Application.HasUserAuthorization(UserAuthorization.WebCam))yield return Application.RequestUserAuthorization(UserAuthorization.WebCam);
+            bool granted=Application.HasUserAuthorization(UserAuthorization.WebCam);
+#endif
+            permissionBusy=false;_waitingForPermission=false;
+            if(!granted){SetError("Kamera izni verilmedi. Telefon ayarlarından kamera iznini açıp KAMERAYI DENE'ye bas.");yield break;}
+            if(paused||!isActiveAndEnabled)yield break;
+            ReleaseMobileCamera();yield return null;StartCamera();
+        }
+        private void OnApplicationPause(bool value)
+        {
+            if(!CardGame.UI.ArcaneMobile.Enabled)return;paused=value;
+            if(value)ReleaseMobileCamera();else if(started&&isActiveAndEnabled&&!permissionBusy)StartCoroutine(RequestCamera());
+        }
+        private void OnEnable(){if(started&&CardGame.UI.ArcaneMobile.Enabled&&!permissionBusy)StartCoroutine(RequestCamera());}
+        private void ReleaseMobileCamera()
+        {
+            InvalidateDetection();LastAnalysisTime=-1;
+            if(_webCamTex==null)return;
+            if(_webCamTex.isPlaying)_webCamTex.Stop();Destroy(_webCamTex);_webCamTex=null;
+            if(displayImage!=null){displayImage.texture=null;displayImage.enabled=false;}
         }
 
         private void StartCamera()
@@ -81,14 +110,11 @@ namespace CardGame.Core
             {
                 WebCamDevice[] devices = WebCamTexture.devices;
                 if (devices.Length == 0) { SetError("No webcam device found."); return; }
-                string device = devices[0].name;
-                if (!string.IsNullOrEmpty(requestedDeviceName))
-                {
-                    bool found = false;
-                    foreach (WebCamDevice candidate in devices)
-                        if (candidate.name == requestedDeviceName) { device = candidate.name; found = true; break; }
-                    if (!found) { SetError("Requested webcam was not found: " + requestedDeviceName); return; }
-                }
+                var names=new string[devices.Length];var fronts=new bool[devices.Length];
+                for(int i=0;i<devices.Length;i++){names[i]=devices[i].name;fronts[i]=devices[i].isFrontFacing;}
+                int selected=PhysicalCameraPolicy.Select(names,fronts,requestedDeviceName,CardGame.UI.ArcaneMobile.Enabled);
+                if(selected<0){SetError("Requested webcam was not found: "+requestedDeviceName);return;}
+                string device=devices[selected].name;
                 _webCamTex = new WebCamTexture(device, requestedWidth, requestedHeight, requestedFPS);
                 _webCamTex.Play();
                 _lastFreshFrame = Time.unscaledTime;
@@ -99,6 +125,7 @@ namespace CardGame.Core
 
         private void Update()
         {
+            if(paused)return;
             if (!IsCameraRunning)
             {
                 if (displayImage != null) displayImage.enabled = false;
@@ -109,6 +136,18 @@ namespace CardGame.Core
             {
                 displayImage.enabled = _webCamTex.width >= 32 && _webCamTex.height >= 32;
                 displayImage.texture = _webCamTex;
+                var fit=displayImage.GetComponent<AspectRatioFitter>();
+                if(fit!=null&&_webCamTex.height>=32&&_webCamTex.width>=32){
+                    if(CardGame.UI.ArcaneMobile.Enabled){
+                        fit.enabled=false;bool sideways=PhysicalCameraPolicy.IsQuarterTurn(_webCamTex.videoRotationAngle);
+                        var parent=displayImage.rectTransform.parent as RectTransform;
+                        float width=sideways?_webCamTex.height:_webCamTex.width,height=sideways?_webCamTex.width:_webCamTex.height;
+                        float scale=Mathf.Min(parent.rect.width/width,parent.rect.height/height);
+                        var rect=displayImage.rectTransform;rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);rect.anchoredPosition=Vector2.zero;
+                        rect.sizeDelta=new Vector2(_webCamTex.width*scale,_webCamTex.height*scale);
+                    }else fit.aspectRatio=(float)_webCamTex.width/_webCamTex.height;
+                }
+
                 displayImage.rectTransform.localEulerAngles = new Vector3(0, 0, -_webCamTex.videoRotationAngle);
                 displayImage.rectTransform.localScale = new Vector3(_displayScale.x,
                     _displayScale.y * (_webCamTex.videoVerticallyMirrored ? -1 : 1), _displayScale.z);
@@ -124,6 +163,7 @@ namespace CardGame.Core
             }
             _lastFreshFrame = Time.unscaledTime;
             if (_frameCounter++ % (Mathf.Max(0, skipFrames) + 1) != 0) return;
+            if(CardGame.UI.ArcaneMobile.Enabled){if(Time.unscaledTime<nextMobileAnalysis)return;nextMobileAnalysis=Time.unscaledTime+.1f;}
             try { DetectMarkers(); }
             catch (Exception error) { SetError(error.Message); InvalidateDetection(); }
         }
@@ -190,7 +230,7 @@ namespace CardGame.Core
             Debug.LogError("[WebCamAruco] " + error);
         }
 
-        private void OnDisable() { InvalidateDetection(); }
+        private void OnDisable() { InvalidateDetection();if(CardGame.UI.ArcaneMobile.Enabled)ReleaseMobileCamera(); }
         private void OnDestroy()
         {
             InvalidateDetection();

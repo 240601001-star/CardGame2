@@ -41,7 +41,7 @@ namespace CardGame.UI
         public static Transform SafeContent(Transform parent)
         {
             var go=new GameObject("AspectSafeContent",typeof(RectTransform),typeof(AspectRatioFitter));go.transform.SetParent(parent,false);
-            Rect(go.GetComponent<RectTransform>(),0,0,1,1);var fit=go.GetComponent<AspectRatioFitter>();fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;fit.aspectRatio=16f/9f;return go.transform;
+            Rect(go.GetComponent<RectTransform>(),0,0,1,1);var fit=go.GetComponent<AspectRatioFitter>();fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;fit.aspectRatio=16f/9f;if(ArcaneMobile.Enabled){fit.enabled=false;go.AddComponent<ArcaneMobileSafeArea>();}return go.transform;
         }
         public static RectTransform Panel(string name,Transform parent,float x0,float y0,float x1,float y1,Color tint)
         {
