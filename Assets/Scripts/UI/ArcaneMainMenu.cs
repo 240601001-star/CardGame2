@@ -32,7 +32,17 @@ namespace CardGame.UI
             localButton.onClick.AddListener(PlayLocal);multiButton.onClick.AddListener(()=>Load(MultiCardTable.SceneName));
             backButton.onClick.AddListener(ShowModes);saveButton.onClick.AddListener(SaveSettings);
             volume.onValueChanged.AddListener(value=>{volumeValue.text=Mathf.RoundToInt(value*100)+"%";AudioListener.volume=value;});
-            PolishVolumeSlider();ShowModes();
+            PolishVolumeSlider();BindPhoneLobby();ShowModes();
+        }
+        private void BindPhoneLobby()
+        {
+            var online=modes.transform.Find("OnlineButton");if(online==null)return;
+            var button=online.GetComponent<Button>();button.interactable=true;
+            online.GetComponentInChildren<TMP_Text>(true).text="TELEFON ODASI · TEST";
+            button.onClick.AddListener(()=>{
+                var lobby=GetComponent<CardGame.Phone.PhoneLobbyPanel>();
+                if(lobby==null)lobby=gameObject.AddComponent<CardGame.Phone.PhoneLobbyPanel>();lobby.Open();
+            });
         }
         private void PolishVolumeSlider()
         {

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcane Duel · Telefon Odası</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#100e0d;color:#f0e8d9;font:17px system-ui,sans-serif;min-height:100svh;display:grid;place-items:center;padding:22px}main{width:min(100%,460px);padding:26px;border:1px solid #977446;border-radius:18px;background:linear-gradient(145deg,#272019,#151414);box-shadow:0 20px 80px #0008}h1{font:30px Georgia,serif;color:#ebc777;margin:0 0 8px}p{line-height:1.5}.muted{color:#c1b6a4;font-size:14px}label{display:block;margin:22px 0 8px}input,button{font:inherit;min-height:52px;border-radius:9px;width:100%}input{background:#100e0d;border:1px solid #8e795b;color:#fff;padding:12px;text-transform:uppercase;letter-spacing:.14em}button{border:1px solid #967544;background:#362b1c;color:#f5d99c;cursor:pointer;padding:12px;margin-top:12px}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible{outline:3px solid #66c5cc;outline-offset:3px}.seats{display:flex;gap:12px}.primary{background:#ac8542;color:#100e0d;font-weight:700}.status{padding:14px;background:#0005;border-radius:8px;min-height:58px;white-space:pre-line}#error{color:#ffb7a6;min-height:26px}[hidden]{display:none!important}
+</style>
+<main><h1>ARCANE DUEL</h1><p class="muted">TELEFON BAĞLANTISI · İLK PARÇA</p>
+<section id="join"><p>Bilgisayardaki oda kodunu gir ve oyuncu yerini seç.</p><label for="code">Oda kodu</label><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="8 KARAKTER"><div class="seats"><button id="p1">Oyuncu 1</button><button id="p2">Oyuncu 2</button></div></section>
+<section id="room" hidden><h2 id="identity"></h2><p id="status" class="status" role="status" aria-live="polite">Bağlanıyor…</p><button id="ready" class="primary">Hazırım</button><button id="leave">Odadan ayrıl</button></section>
+<p id="error" role="alert"></p><p class="muted">Bu sürüm bağlantı ve hazır durumunu test eder. Kamera, özel el ve oyun hamleleri sonraki parçalarda eklenecek. İki telefon ve bilgisayar aynı yerel ağda olmalı.</p></main>
+<script>
+const $=id=>document.getElementById(id);let token='',ready=false,busy=false,inFlight=false;const storageKey='arcane.room.'+location.host;
+try{token=sessionStorage.getItem(storageKey)||''}catch{}
+async function api(path,values){const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(values),cache:'no-store',signal:AbortSignal.timeout(4000)});const data=await response.json();if(!response.ok){const error=new Error(data.error||'Bağlantı isteği tamamlanamadı.');error.status=response.status;throw error}return data}
+function save(value){token=value;try{if(value)sessionStorage.setItem(storageKey,value);else sessionStorage.removeItem(storageKey)}catch{}}
+function view(){ $('join').hidden=!!token;$('room').hidden=!token }
+function controls(value){busy=value;for(const id of ['p1','p2','ready','leave'])$(id).disabled=value}
+function render(data){$('identity').textContent='OYUNCU '+(data.player+1);ready=data.seats[data.player].ready;$('ready').textContent=ready?'Hazır değilim':'Hazırım';$('status').textContent=data.seats.map((s,i)=>'Oyuncu '+(i+1)+': '+(!s.joined?'Katılım bekleniyor':!s.connected?'Bağlantı kesildi':s.ready?'Hazır':'Bağlandı')).join('\n')+(data.allReady?'\n\nİkiniz de hazırsınız. Bağlantı testi tamam.':'');$('error').textContent=''}
+async function poll(){if(!token||inFlight||busy)return;inFlight=true;try{render(await api('/state',{token}))}catch(e){if(e.status===401){save('');view()}$('error').textContent=e.status===401?e.message:'Bilgisayara ulaşılamıyor. Bağlantı yeniden deneniyor.'}finally{inFlight=false}}
+async function join(player){if(busy)return;controls(true);try{const data=await api('/join',{code:$('code').value.trim().toUpperCase(),player});save(data.token);view()}catch(e){$('error').textContent=e.message}finally{controls(false);poll()}}
+$('p1').onclick=()=>join(0);$('p2').onclick=()=>join(1);
+$('ready').onclick=async()=>{if(busy)return;controls(true);try{render(await api('/ready',{token,ready:ready?'0':'1'}))}catch(e){$('error').textContent=e.message}finally{controls(false)}};
+$('leave').onclick=async()=>{if(busy)return;controls(true);try{await api('/leave',{token});save('');view();$('error').textContent=''}catch(e){$('error').textContent='Ayrılma doğrulanamadı. Yeniden dene veya bilgisayardan oyuncu yerini boşalt.'}finally{controls(false)}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});view();poll();setInterval(poll,1500);
+</script></html>
