@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Linq;
+using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using CardGame.Core;
@@ -53,6 +54,9 @@ namespace CardGame.UI
         [SerializeField] private GameObject tacticGuidePanel;
         private GameManager _game;
         private ArcaneUIFeedback feedback;
+        private Button guidanceButton,cameraToggle;
+        private bool previewOpen;
+        private TMP_Text[] quietHints;
         private DuelState? soundState;
         private int feedbackRound=-1,feedbackExchange=-1;
         private readonly int[] previousHP=new int[2];
@@ -83,7 +87,7 @@ namespace CardGame.UI
             if (endTurnButton != null) endTurnButton.onClick.AddListener(OnNextRound);
             if (restartButton != null) restartButton.onClick.AddListener(OnRestart);
             if (mainMenuButton != null) mainMenuButton.onClick.AddListener(OnMainMenu);
-            Bind();
+            BuildGuidance();Bind();
             Refresh();
         }
         private void Bind()
@@ -119,6 +123,32 @@ namespace CardGame.UI
                 Set(scanStatusText, _game.GetMarkerStatus(camera != null ? camera.DetectedMarkerID : -1) +
                     (camera == null || !camera.IsCameraRunning ? "\nKamera bekleniyor / kullanılamıyor." : ""));
             }
+        }
+        private void BuildGuidance()
+        {
+            if(guidanceButton!=null||cardIconImage==null)return;
+            var card=cardIconImage.GetComponentInParent<ArcaneCardView>();if(card==null)return;
+            var root=card.transform.parent;
+            guidanceButton=ArcaneMainMenu.Action("DuelGuidanceButton",root,ArcaneGuidance.ButtonLabel,.40f,.005f,.60f,.045f,()=>{ArcaneGuidance.SetVisible(!ArcaneGuidance.Visible);Refresh();ApplyGuidance();});
+            cameraToggle=ArcaneMainMenu.Action("DuelCameraButton",root,"KAMERA",.42f,.70f,.58f,.76f,()=>{previewOpen=!previewOpen;Refresh();ApplyGuidance();});
+            quietHints= root.GetComponentsInChildren<TMP_Text>(true).Where(t=>t.name=="TacticHelp"||t.name=="HiddenHelp").ToArray();
+        }
+        private void LateUpdate(){ApplyGuidance();}
+        private void ApplyGuidance()
+        {
+            if(guidanceButton==null||_game==null)return;
+            bool help=ArcaneGuidance.Visible;
+            guidanceButton.GetComponentInChildren<TMP_Text>().text=ArcaneGuidance.ButtonLabel;
+            bool scanning=_game.State==DuelState.WaitingForPlayer1Card||_game.State==DuelState.WaitingForPlayer2Card;
+            bool tactics=_game.State==DuelState.WaitingForPlayer1Tactic||_game.State==DuelState.WaitingForPlayer2Tactic;
+            var camera=FindCamera();bool unavailable=camera==null||!camera.IsCameraRunning;
+            cameraToggle.gameObject.SetActive(scanning&&!_game.AwaitingCardRemoval&&!help);
+            cameraToggle.GetComponentInChildren<TMP_Text>().text=unavailable?"KAMERA · !":previewOpen?"KAMERAYI GİZLE":"KAMERA";
+            if(scannerPanel!=null)scannerPanel.SetActive((scanning&&_game.AwaitingCardRemoval)||((scanning||tactics)&&(help||previewOpen)));
+            if(tacticGuidePanel!=null)tacticGuidePanel.SetActive(tactics&&help);
+            if(!help){Set(scannerCaption,_game.AwaitingCardRemoval?"OYUNCU DEĞİŞİMİ":tactics?"TAKTİK":"KAMERA");Set(scanStatusText,scanning&&unavailable?"Kamera kullanılamıyor":"");}
+            if(scanStatusText!=null)scanStatusText.transform.parent.gameObject.SetActive(help||(scanning&&unavailable));
+            foreach(var text in quietHints)text.gameObject.SetActive(help);
         }
         private WebCamArucoManager _camera;
         private WebCamArucoManager FindCamera()
