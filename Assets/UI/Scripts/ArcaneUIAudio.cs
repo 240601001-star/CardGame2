@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -14,6 +14,7 @@ namespace CardGame.UI
         private readonly Dictionary<Cue,AudioClip> clips=new Dictionary<Cue,AudioClip>();
         private readonly Dictionary<Cue,float> played=new Dictionary<Cue,float>();
         private AudioSource[] voices;
+        private readonly Dictionary<AudioSource,Cue> voiceCues=new Dictionary<AudioSource,Cue>();
         private AudioListener fallbackListener;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatic(){instance=null;}
@@ -46,14 +47,19 @@ namespace CardGame.UI
         }
         public static void Play(Cue cue)
         {
-            if(!Application.isPlaying||AudioListener.volume<=0||AudioListener.pause)return;
+            if(!Application.isPlaying||AudioListener.volume<=0||AudioListener.pause||!ArcaneFeedbackPreferences.AudioEnabled(cue))return;
             if(instance==null)Boot();
             if(!instance.clips.TryGetValue(cue,out var clip)||clip==null)return;
             if(instance.played.TryGetValue(cue,out float last)&&Time.unscaledTime-last<.1f)return;
             AudioSource available=null;
             foreach(var voice in instance.voices)if(!voice.isPlaying){available=voice;break;}
             if(available==null)return; // Keep overlap bounded instead of stacking loud one-shots.
-            instance.played[cue]=Time.unscaledTime;available.clip=clip;available.Play();
+            instance.played[cue]=Time.unscaledTime;available.clip=clip;instance.voiceCues[available]=cue;available.Play();
+        }
+        public static void StopMuted()
+        {
+            if(instance==null)return;
+            foreach(var pair in instance.voiceCues)if(pair.Key!=null&&!ArcaneFeedbackPreferences.AudioEnabled(pair.Value))pair.Key.Stop();
         }
         private void OnDestroy()
         {SceneManager.sceneLoaded-=SceneLoaded;SceneManager.sceneUnloaded-=SceneUnloaded;if(instance==this)instance=null;}

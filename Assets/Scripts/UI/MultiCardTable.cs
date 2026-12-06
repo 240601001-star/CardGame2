@@ -36,7 +36,7 @@ namespace CardGame.UI
         private TMP_Text setupHeading,setupCount,setupLeft,setupRight,setupMessage,discardLeft,discardRight,setupHelp;
         private Button confirmDeck,undoDeck,discardButton;
         public PhysicalDeckRegistry DeckRegistration => deckRegistry;
-        private bool ModalOpen => (leavePanel!=null&&leavePanel.activeSelf)||(discardPanel!=null&&discardPanel.activeSelf)||(deckResetPanel!=null&&deckResetPanel.activeSelf)||(rulesPanel!=null&&rulesPanel.activeSelf);
+        private bool ModalOpen => ArcaneFeedbackOptions.IsOpen|| (leavePanel!=null&&leavePanel.activeSelf)||(discardPanel!=null&&discardPanel.activeSelf)||(deckResetPanel!=null&&deckResetPanel.activeSelf)||(rulesPanel!=null&&rulesPanel.activeSelf);
         private bool CanInteract => Match!=null&&!handoff&&!ModalOpen;
         private ArcaneUIFeedback feedback;
         private readonly Dictionary<int,RectTransform> ownViews=new Dictionary<int,RectTransform>(),enemyViews=new Dictionary<int,RectTransform>();
@@ -174,6 +174,7 @@ namespace CardGame.UI
             warning.text="Mevcut maç ve deste kayıtları sıfırlanacak.\nAynı destelerle tekrar oynamak için masadaki YENİ MAÇ düğmesini kullan.";
             ArcaneMainMenu.Action("CancelDeckResetButton",deckResetPanel.transform,"VAZGEÇ",.25f,.25f,.48f,.35f,()=>deckResetPanel.SetActive(false));
             ArcaneMainMenu.Action("ConfirmDeckResetButton",deckResetPanel.transform,"YENİ DESTE",.52f,.25f,.75f,.35f,ResetDecks);deckResetPanel.SetActive(false);BuildRulesPanel();
+            ArcaneMainMenu.Action("MatchFeedbackSettings",rulesPanel.transform,"GERİ BİLDİRİM",.69f,.055f,.93f,.15f,()=>ArcaneFeedbackOptions.Show(transform));
         }
         private static string CardNames(IReadOnlyList<CardData> cards,int offset,int count)
         {return string.Join("\n",cards.Skip(offset).Take(count).Select((c,i)=>(offset+i+1)+". "+c.cardName));}
@@ -277,13 +278,15 @@ namespace CardGame.UI
             var target=index>=0&&index<enemy.Board.Count?enemy.Board[index]:null;
             Vector3 from=ownViews.TryGetValue(selectedAttacker,out var sourceView)?ArcaneUIFeedback.Center(sourceView):ArcaneUIFeedback.Center(ownBoard);
             Vector3 to=index<0?ArcaneUIFeedback.Center(enemyHero.transform):enemyViews.TryGetValue(index,out var targetView)?ArcaneUIFeedback.Center(targetView):ArcaneUIFeedback.Center(enemyBoard);
+            int attackerSlot=selectedAttacker;
             int oldAttackerHP=attacker!=null?attacker.Health:0,oldTargetHP=target!=null?target.Health:enemy.Health;
             bool accepted=Match.Attack(selectedAttacker,index);
             if(accepted){selectedAttacker=-1;scanGate.Lock();}Refresh();
             if(!accepted)return;
-            feedback.Strike(from,to);
+            RectTransform defenderMotion=index<0?enemyHero.GetComponent<RectTransform>():target!=null&&target.Health>0&&enemyViews.TryGetValue(index,out var defender)?defender:null;
+            feedback.Strike(from,to,defenderMotion);
             feedback.Damage(oldTargetHP-Mathf.Max(0,target!=null?target.Health:enemy.Health),to,target!=null?target.Card.cardName:"RAKİP KAHRAMAN");
-            if(target!=null){feedback.Strike(to,from);feedback.Damage(oldAttackerHP-Mathf.Max(0,attacker.Health),from,attacker.Card.cardName);}
+            if(target!=null){feedback.Strike(to,from,attacker.Health>0&&ownViews.TryGetValue(attackerSlot,out var survivor)?survivor:null);feedback.Damage(oldAttackerHP-Mathf.Max(0,attacker.Health),from,attacker.Card.cardName);}
         }
         public void EndTurn()
         {
@@ -295,7 +298,7 @@ namespace CardGame.UI
         public void Refresh()
         {
             if(Match==null){RefreshRegistration();return;}
-            if(Match.IsOver&&!resultSoundPlayed){resultSoundPlayed=true;ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Win);}
+            if(Match.IsOver&&!resultSoundPlayed){resultSoundPlayed=true;ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Win);ArcaneHaptics.Impact();}
             setupPanel.SetActive(false);if(ArcaneMobile.Enabled){ownInfo.gameObject.SetActive(true);enemyInfo.gameObject.SetActive(true);}
             discardButton.interactable=!handoff;
             if(Match.IsOver)selectedHand=selectedAttacker=-1;

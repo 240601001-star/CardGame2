@@ -72,8 +72,8 @@ namespace CardGame.UI
             if(feedbackRound==_game.CurrentRound&&_game.ExchangeNumber>feedbackExchange)
             {
                 Vector3 a=ArcaneUIFeedback.Center(left.artwork.transform),b=ArcaneUIFeedback.Center(right.artwork.transform);
-                if(previousHP[0]>hp1){feedback.Strike(b,a);feedback.Damage(previousHP[0]-hp1,a);}
-                if(previousHP[1]>hp2){feedback.Strike(a,b);feedback.Damage(previousHP[1]-hp2,b);}
+                if(previousHP[0]>hp1){feedback.Strike(b,a,left.artwork.rectTransform);feedback.Damage(previousHP[0]-hp1,a);}
+                if(previousHP[1]>hp2){feedback.Strike(a,b,right.artwork.rectTransform);feedback.Damage(previousHP[1]-hp2,b);}
             }
             feedbackRound=_game.CurrentRound;feedbackExchange=_game.ExchangeNumber;previousHP[0]=hp1;previousHP[1]=hp2;
         }
@@ -159,7 +159,7 @@ namespace CardGame.UI
         public void Refresh()
         {
             if (_game == null) return;
-            if(soundState!=_game.State){if(_game.State==DuelState.GameOver)ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Win);else if(_game.State==DuelState.RoundResult)ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Turn);soundState=_game.State;}
+            if(soundState!=_game.State){if(_game.State==DuelState.GameOver){ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Win);ArcaneHaptics.Impact();}else if(_game.State==DuelState.RoundResult)ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Turn);soundState=_game.State;}
             Set(roundText, $"RAUND {_game.CurrentRound} / {MatchScore.MaxRounds}");
             Set(scoreText, $"OYUNCU 1   {_game.Score.Player1}  :  {_game.Score.Player2}   OYUNCU 2");
             Set(turnIndicatorText, _game.State == DuelState.GameOver ? "MAÇ TAMAMLANDI" :

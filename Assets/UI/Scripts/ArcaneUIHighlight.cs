@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 
 namespace CardGame.UI
@@ -49,7 +49,7 @@ namespace CardGame.UI
         {
             if(outline==null)return;
             var color=tint;
-            color.a=State==Kind.Selected||State==Kind.Target?.7f+.3f*Mathf.Sin(Time.unscaledTime*6):.55f;
+            color.a=(State==Kind.Selected||State==Kind.Target)?(ArcaneFeedbackPreferences.Pulse?.7f+.3f*Mathf.Sin(Time.unscaledTime*6):1f):.55f;
             outline.effectColor=color;
             if(cornerImages!=null)foreach(var image in cornerImages)image.color=color;
         }
