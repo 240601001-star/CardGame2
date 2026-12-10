@@ -1,4 +1,4 @@
-#if UNITY_EDITOR
+﻿#if UNITY_EDITOR
 using System;
 using System.IO;
 using UnityEditor;
@@ -31,9 +31,35 @@ namespace CardGame.Editor
             string output=EditorUtility.SaveFilePanel("Fiziksel test APK","","ArcaneDuel-Physical-Test.apk","apk");if(string.IsNullOrEmpty(output))return;
             BuildTo(output);
         }
+        /// <summary>Batch entry: -executeMethod CardGame.Editor.ArcaneAndroidBuild.BuildFromCommandLine -apkOutput &lt;path.apk&gt;.</summary>
+        public static void BuildFromCommandLine()
+        {
+            try{
+                string output=null;var args=Environment.GetCommandLineArgs();
+                for(int i=0;i<args.Length-1;i++)if(args[i]=="-apkOutput")output=args[i+1];
+                if(string.IsNullOrWhiteSpace(output))throw new ArgumentException("-apkOutput ile APK dosya yolu belirt.");
+                BuildTo(output);EditorApplication.Exit(0);
+            }catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}
+        }
+        [Serializable]
+        private sealed class BuildReceipt
+        {
+            public string applicationId,unityVersion,createdUtc,architecture,sha256;
+            public long bytes;public int minimumAndroidApi;public bool developmentBuild;
+        }
+        public static void WriteReceipt(string apk)
+        {
+            if(!File.Exists(apk))throw new FileNotFoundException("APK bulunamadı.",apk);
+            string checksum;using(var stream=File.OpenRead(apk))using(var sha=System.Security.Cryptography.SHA256.Create())checksum=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
+            var receipt=new BuildReceipt{applicationId="com.arcaneduel.physicaltest",unityVersion=Application.unityVersion,createdUtc=DateTime.UtcNow.ToString("O"),architecture="ARM64",sha256=checksum,bytes=new FileInfo(apk).Length,minimumAndroidApi=26,developmentBuild=true};
+            File.WriteAllText(apk+".build.json",JsonUtility.ToJson(receipt,true));
+        }
         public static void BuildTo(string output)
         {
+            if(string.IsNullOrWhiteSpace(output)||!string.Equals(Path.GetExtension(output),".apk",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Çıktı yolu .apk uzantılı olmalı.");
+            output=Path.GetFullPath(output);
             string issue=CheckTools();if(issue.Length>0)throw new InvalidOperationException(issue);
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
             var target=UnityEditor.Build.NamedBuildTarget.Android;
             string id=PlayerSettings.GetApplicationIdentifier(target);var backend=PlayerSettings.GetScriptingBackend(target);
             var arch=PlayerSettings.Android.targetArchitectures;var min=PlayerSettings.Android.minSdkVersion;
@@ -45,6 +71,7 @@ namespace CardGame.Editor
                 EditorUserBuildSettings.buildAppBundle=false;EditorUserBuildSettings.exportAsGoogleAndroidProject=false;
                 var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{"Assets/Scenes/MainMenu.unity","Assets/Scenes/SampleScene.unity","Assets/Scenes/MultiCardScene.unity"},locationPathName=output,target=BuildTarget.Android,options=BuildOptions.Development});
                 if(report.summary.result!=BuildResult.Succeeded)throw new InvalidOperationException("APK oluşturulamadı: "+report.summary.result);
+                WriteReceipt(output);
                 Debug.Log("Fiziksel test APK: "+output+". İki telefon arasında maç henüz bağlı değil.");
             }finally{
                 PlayerSettings.SetApplicationIdentifier(target,id);PlayerSettings.SetScriptingBackend(target,backend);PlayerSettings.Android.targetArchitectures=arch;PlayerSettings.Android.minSdkVersion=min;

@@ -90,3 +90,6 @@ crashlytics-build.properties
 
 # Unrelated nested Git checkout
 /Card/
+
+# Generated Android test build verification receipts
+*.apk.build.json
