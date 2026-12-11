@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using CardGame.Core;
 using CardGame.Data;
 using TMPro;
@@ -16,6 +15,9 @@ namespace CardGame.UI
         private VisualCardMatcher matcher;private WebCamArucoManager cameraSource;
         private RawImage preview;private RectTransform guide;private TMP_Text result,status;private float next,lastFrame,stableAt;private int candidate=-1;
         private float cardAspect=.70f;private CardData[] cards;
+        private readonly byte[] rgb=new byte[96*144*3];
+        private readonly Vector3[] corners=new Vector3[4];
+        private readonly CardData[] cardsByID=new CardData[50];
         public static void Open(Transform owner)
         {var canvas=ArcaneMainMenu.CreateCanvas("VisualRecognitionCanvas",90);canvas.SetParent(owner,false);canvas.gameObject.AddComponent<VisualRecognitionPanel>().Build(ArcaneUIFactory.SafeContent(canvas));}
         private void Build(Transform root)
@@ -42,25 +44,28 @@ namespace CardGame.UI
                 var bank=JsonUtility.FromJson<Bank>(asset.text);matcher=new VisualCardMatcher();cardAspect=bank.cardAspect;
                 foreach(var entry in bank.cards)matcher.Add(entry.id,entry.features);
                 cards=Resources.LoadAll<CardData>("Cards");if(matcher.Count!=50||cards.Length!=50)throw new InvalidOperationException("50 kartın tamamı bulunamadı.");
+                foreach(var card in cards){if(card.cardID<0||card.cardID>=50||cardsByID[card.cardID]!=null)throw new InvalidOperationException("Geçersiz veya yinelenen kart ID.");cardsByID[card.cardID]=card;}
                 var cameraObject=new GameObject("VisualExperimentCamera");cameraObject.transform.SetParent(transform,false);cameraSource=cameraObject.AddComponent<WebCamArucoManager>();cameraSource.VisualExperimentOnly=true;cameraSource.ConfigureDisplay(preview);cameraSource.OnColorFrameReady+=Observe;
             }catch(Exception error){status.text=error.Message;}
         }
         private void Observe(Color32[] pixels,int width,int height,bool mirrored,int rotation)
         {
             float now=Time.unscaledTime;if(now-lastFrame>.5f)candidate=-1;lastFrame=now;if(now<next)return;next=now+.2f;
-            var rgb=VisualCardSampler.Sample(pixels,width,height,mirrored,rotation,cardAspect);if(rgb==null)return;
-            var match=matcher.Match(VisualCardMatcher.Describe(rgb,96,144));
+            if(!VisualCardSampler.TrySample(pixels,width,height,mirrored,rotation,cardAspect,rgb)){candidate=-1;result.text="GÖRÜNTÜ OKUNAMADI";status.text="Kamera yönü ve görüntü boyutunu kontrol et.";return;}
+            var match=matcher.MatchImage(rgb);
             if(!match.Accepted){candidate=-1;result.text="EŞLEŞME YOK";status.text="Kartı çerçeveyle hizala; yansıma ve eğimi azalt.\nOtomatik kart seçilmedi.";return;}
             if(candidate!=match.ID){candidate=match.ID;stableAt=now;}
-            var card=cards.First(c=>c.cardID==match.ID);bool stable=now-stableAt>=.6f;
+            var card=cardsByID[match.ID];bool stable=now-stableAt>=.6f;
             result.text=(stable?"TANINDI":"DOĞRULANIYOR")+"\n"+card.cardName+"\nID "+card.cardID;
             status.text="Görsel uzaklık: "+match.Distance.ToString("F2")+"\nİkinci aday farkı: "+match.Margin.ToString("F2")+"\n"+(stable?"Deneysel sonuç; maça aktarılmadı.":"Kartı sabit tut.");
         }
         private void Update()
         {
             if(guide!=null&&preview!=null){
-                var corners=new Vector3[4];preview.rectTransform.GetWorldCorners(corners);var parent=guide.parent as RectTransform;
-                var local=corners.Select(p=>parent.InverseTransformPoint(p)).ToArray();float w=local.Max(p=>p.x)-local.Min(p=>p.x),h=local.Max(p=>p.y)-local.Min(p=>p.y);
+                preview.rectTransform.GetWorldCorners(corners);var parent=guide.parent as RectTransform;
+                float minX=float.PositiveInfinity,minY=minX,maxX=float.NegativeInfinity,maxY=maxX;
+                for(int i=0;i<4;i++){var p=parent.InverseTransformPoint(corners[i]);minX=Mathf.Min(minX,p.x);maxX=Mathf.Max(maxX,p.x);minY=Mathf.Min(minY,p.y);maxY=Mathf.Max(maxY,p.y);}
+                float w=maxX-minX,h=maxY-minY;
                 float ch=h*.84f,cw=ch*cardAspect;if(cw>w*.84f){cw=w*.84f;ch=cw/cardAspect;}guide.anchorMin=guide.anchorMax=new Vector2(.5f,.5f);guide.anchoredPosition=Vector2.zero;guide.sizeDelta=new Vector2(cw,ch);
             }
             if(cameraSource==null)return;
