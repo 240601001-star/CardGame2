@@ -35,6 +35,8 @@ namespace CardGame.Core
         /// <summary>Every exact ID in a fresh analyzed frame. Single-card events keep their original behavior.</summary>
         public event Action<IReadOnlyList<int>> OnMarkersFrameCompleted;
         public bool BulkRegistrationMode { get; set; }
+        public bool VisualExperimentOnly { get; set; }
+        public event Action<Color32[],int,int,bool,int> OnColorFrameReady;
         private readonly List<int> frameIDs = new List<int>();
         public bool IsCameraRunning => _webCamTex != null && _webCamTex.isPlaying;
         public int DetectedMarkerID { get; private set; } = -1;
@@ -177,6 +179,8 @@ namespace CardGame.Core
             if (_pixels == null || _pixels.Length != srcW * srcH) _pixels = new Color32[srcW * srcH];
             if (_gray == null || _gray.Length != w * h) _gray = new byte[w * h];
             _webCamTex.GetPixels32(_pixels);
+            OnColorFrameReady?.Invoke(_pixels,srcW,srcH,_webCamTex.videoVerticallyMirrored,_webCamTex.videoRotationAngle);
+            if(VisualExperimentOnly){LastAnalysisTime=Time.unscaledTime;return;}
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {

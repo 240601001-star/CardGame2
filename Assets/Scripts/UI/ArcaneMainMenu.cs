@@ -33,6 +33,9 @@ namespace CardGame.UI
             backButton.onClick.AddListener(ShowModes);saveButton.onClick.AddListener(SaveSettings);
             volume.onValueChanged.AddListener(value=>{volumeValue.text=Mathf.RoundToInt(value*100)+"%";AudioListener.volume=value;});
             PolishVolumeSlider();BindPhoneLobby();
+            Action("VisualRecognitionTestButton",modes.transform,"GÖRSELDEN TANIMA · DENEY",.075f,.005f,.925f,.09f,()=>VisualRecognitionPanel.Open(transform));
+            var onlineEntry=modes.transform.Find("OnlineButton");if(onlineEntry!=null)Rect(onlineEntry.GetComponent<RectTransform>(),.075f,.10f,.925f,.18f);
+            Rect(multiButton.GetComponent<RectTransform>(),.085f,.195f,.915f,.29f);
             Rect(settingsStatus.rectTransform,.08f,.755f,.92f,.80f);
             Action("FeedbackSettingsButton",settings.transform,"GERİ BİLDİRİM",.08f,.16f,.92f,.235f,()=>ArcaneFeedbackOptions.Show(transform));
             if(ArcaneMobile.Enabled){multiButton.GetComponentInChildren<TMP_Text>(true).text="FİZİKSEL KART · TELEFON TESTİ";var online=modes.transform.Find("OnlineButton");if(online!=null)online.gameObject.SetActive(false);}
