@@ -18,6 +18,7 @@ namespace CardGame.UI
         private readonly byte[] rgb=new byte[96*144*3];
         private readonly Vector3[] corners=new Vector3[4];
         private readonly CardData[] cardsByID=new CardData[50];
+        private bool horizontalFlip;private int previewRotation;private TMP_Text flipLabel;
         public static void Open(Transform owner)
         {var canvas=ArcaneMainMenu.CreateCanvas("VisualRecognitionCanvas",90);canvas.SetParent(owner,false);canvas.gameObject.AddComponent<VisualRecognitionPanel>().Build(ArcaneUIFactory.SafeContent(canvas));}
         private void Build(Transform root)
@@ -38,6 +39,8 @@ namespace CardGame.UI
             }
             result=ArcaneMainMenu.Label("VisualRecognitionResult",background,"KART BEKLENİYOR",.71f,.53f,.96f,.83f,24,ArcaneMainMenu.Gold);
             status=ArcaneMainMenu.Label("VisualRecognitionStatus",background,"Tek kartı çerçeveye hizala. Kartın çizimi değerlendirilecek.",.71f,.25f,.96f,.51f,17,Color.white);
+            var flip=ArcaneMainMenu.Action("VisualHorizontalFlip",background,"YATAY ÇEVİR: KAPALI",.71f,.17f,.96f,.24f,ToggleHorizontalFlip);
+            flipLabel=flip.GetComponentInChildren<TMP_Text>();
             ArcaneMainMenu.Label("VisualExperimentScope",background,"Tek kart · Çerçeveye hizalama gerekli · ArUco alanı kullanılmaz\nBu deney maçtan bağımsızdır. Gerçek kamera başarısı henüz doğrulanmadı.",.04f,.035f,.96f,.15f,17,Color.white);
             try{
                 var asset=Resources.Load<TextAsset>("Data/VisualCardTemplates");if(asset==null)throw new InvalidOperationException("Görsel şablonlar bulunamadı.");
@@ -50,14 +53,22 @@ namespace CardGame.UI
         }
         private void Observe(Color32[] pixels,int width,int height,bool mirrored,int rotation)
         {
+            previewRotation=rotation;preview.uvRect=VisualCardSampler.PreviewUV(horizontalFlip,rotation);
             float now=Time.unscaledTime;if(now-lastFrame>.5f)candidate=-1;lastFrame=now;if(now<next)return;next=now+.2f;
-            if(!VisualCardSampler.TrySample(pixels,width,height,mirrored,rotation,cardAspect,rgb)){candidate=-1;result.text="GÖRÜNTÜ OKUNAMADI";status.text="Kamera yönü ve görüntü boyutunu kontrol et.";return;}
+            if(!VisualCardSampler.TrySample(pixels,width,height,mirrored,rotation,cardAspect,rgb,horizontalFlip)){candidate=-1;result.text="GÖRÜNTÜ OKUNAMADI";status.text="Kamera yönü ve görüntü boyutunu kontrol et.";return;}
             var match=matcher.MatchImage(rgb);
-            if(!match.Accepted){candidate=-1;result.text="EŞLEŞME YOK";status.text="Kartı çerçeveyle hizala; yansıma ve eğimi azalt.\nOtomatik kart seçilmedi.";return;}
+            if(!match.Accepted){candidate=-1;result.text="EŞLEŞME YOK";status.text="Kartı çerçeveyle hizala. Yazılar tersse YATAY ÇEVİR'i dene.\nYansıma ve eğimi azalt.";return;}
             if(candidate!=match.ID){candidate=match.ID;stableAt=now;}
             var card=cardsByID[match.ID];bool stable=now-stableAt>=.6f;
             result.text=(stable?"TANINDI":"DOĞRULANIYOR")+"\n"+card.cardName+"\nID "+card.cardID;
             status.text="Görsel uzaklık: "+match.Distance.ToString("F2")+"\nİkinci aday farkı: "+match.Margin.ToString("F2")+"\n"+(stable?"Deneysel sonuç; maça aktarılmadı.":"Kartı sabit tut.");
+        }
+        private void ToggleHorizontalFlip()
+        {
+            horizontalFlip=!horizontalFlip;candidate=-1;stableAt=Time.unscaledTime;next=0;
+            preview.uvRect=VisualCardSampler.PreviewUV(horizontalFlip,previewRotation);
+            flipLabel.text="YATAY ÇEVİR: "+(horizontalFlip?"AÇIK":"KAPALI");
+            result.text="KART BEKLENİYOR";status.text="Yatay çevirme "+(horizontalFlip?"açıldı":"kapatıldı")+". Kartı yeniden sabit tut.";
         }
         private void Update()
         {
