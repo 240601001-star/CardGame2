@@ -9,7 +9,8 @@ namespace CardGame.Core
         public const int Columns=12,Rows=16,Length=Columns*Rows*3;
         public const float MaximumDistance=.50f,MinimumMargin=.08f;
         public sealed class Template { public int id;public float[] features; }
-        public struct Result { public int ID;public float Distance,Margin;public bool Accepted=>ID>=0; }
+        public enum Rejection { None, InvalidInput, NotEnoughTemplates, LowContrast, TooDifferent, Ambiguous }
+        public struct Result { public int ID,NearestID;public float Distance,Margin;public Rejection Reason;public bool Accepted=>ID>=0; }
         private readonly List<Template> templates=new List<Template>();
         // Reused by MatchImage: bounded 13-pose search, no per-observation arrays.
         private readonly float[] observation=new float[Length], distances=new float[50];
@@ -69,8 +70,9 @@ namespace CardGame.Core
         /// <summary>Small alignment corrections for a 96x144 RGB observation. Main-thread use only.</summary>
         public Result MatchImage(byte[] rgb)
         {
-            var result=new Result{ID=-1,Distance=float.PositiveInfinity,Margin=0};
-            if(rgb==null||rgb.Length!=96*144*3||templates.Count<2)return result;
+            var result=new Result{ID=-1,NearestID=-1,Distance=float.PositiveInfinity,Margin=0,Reason=Rejection.InvalidInput};
+            if(rgb==null||rgb.Length!=96*144*3)return result;
+            if(templates.Count<2){result.Reason=Rejection.NotEnoughTemplates;return result;}
             for(int t=0;t<templates.Count;t++)distances[t]=float.PositiveInfinity;
             foreach(var map in samplingMaps){
                 if(!DescribeInto(rgb,observation,map))continue;
@@ -89,22 +91,25 @@ namespace CardGame.Core
                 float distance=(float)Math.Sqrt(distances[t]/(Columns*Rows));
                 if(distance<best){second=best;best=distance;id=templates[t].id;}else if(distance<second)second=distance;
             }
-            result.Distance=best;result.Margin=id<0?0:second-best;
-            // Runner-up must be another card ID, never another pose of the same card.
-            if(best<=MaximumDistance&&result.Margin>=MinimumMargin)result.ID=id;
+            return Decide(id,best,second);
+        }
+        private static Result Decide(int nearest,float best,float second)
+        {
+            var result=new Result{ID=-1,NearestID=nearest,Distance=best,Margin=nearest<0?0:second-best};
+            result.Reason=nearest<0?Rejection.LowContrast:best>MaximumDistance?Rejection.TooDifferent:result.Margin<MinimumMargin?Rejection.Ambiguous:Rejection.None;
+            if(result.Reason==Rejection.None)result.ID=nearest;
             return result;
         }
         public Result Match(float[] features)
         {
-            var result=new Result{ID=-1,Distance=float.PositiveInfinity,Margin=0};if(features==null||features.Length!=Length||templates.Count<2)return result;
+            var result=new Result{ID=-1,NearestID=-1,Distance=float.PositiveInfinity,Margin=0,Reason=Rejection.InvalidInput};if(features==null||features.Length!=Length)return result;
+            if(templates.Count<2){result.Reason=Rejection.NotEnoughTemplates;return result;}
             foreach(float v in features)if(float.IsNaN(v)||float.IsInfinity(v))return result;
             float best=float.PositiveInfinity,second=float.PositiveInfinity;int id=-1;
             foreach(var t in templates){double sum=0;for(int i=0;i<Length;i++){double d=features[i]-t.features[i];sum+=d*d;}float distance=(float)Math.Sqrt(sum/(Columns*Rows));
                 if(distance<best){second=best;best=distance;id=t.id;}else if(distance<second)second=distance;
             }
-            result.Distance=best;result.Margin=second-best;
-            if(best<=MaximumDistance&&result.Margin>=MinimumMargin)result.ID=id;
-            return result;
+            return Decide(id,best,second);
         }
     }
 }
