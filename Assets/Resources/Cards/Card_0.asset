@@ -18,4 +18,4 @@ MonoBehaviour:
   attackPower: 35
   health: 120
   cardPrefab: {fileID: 0}
-  cardIcon: {fileID: 21300000, guid: 115911305c1efee41bdcbf9ee244c6d9, type: 3}
+  cardIcon: {fileID: 21300000, guid: 04dde72c36c546648f1fb76c7d69c6da, type: 3}
