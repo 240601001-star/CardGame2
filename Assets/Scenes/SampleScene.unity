@@ -3066,7 +3066,7 @@ MonoBehaviour:
   requestedDeviceName: 
   requestedWidth: 1280
   requestedHeight: 720
-  requestedFPS: 30
+  requestedFPS: 60
   displayImage: {fileID: 1994731080}
   analysisSize: 640
   adaptiveBlockSize: 31
@@ -3119,8 +3119,8 @@ MonoBehaviour:
   arucoManager: {fileID: 1141742983}
   player1Deck: 0000000002000000040000000700000008000000i
   player2Deck: 0100000003000000050000000600000009000000i
-  spawnDebounce: 0.5
-  despawnGrace: 1
+  spawnDebounce: 0.14
+  despawnGrace: 0.22
   zoneSplitY: 0.5
   enforcePlayerZones: 1
   exchangeDisplaySeconds: 0.65

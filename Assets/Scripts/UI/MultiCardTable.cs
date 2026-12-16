@@ -17,13 +17,13 @@ namespace CardGame.UI
         private Transform canvas,hand,ownBoard,enemyBoard;
         private TMP_Text ownInfo,enemyInfo,turnInfo,status,selection,passText,scanStatus;
         private WebCamArucoManager scanner;
-        private readonly MultiCardScanGate scanGate=new MultiCardScanGate();
+        private readonly MultiCardScanGate scanGate=new MultiCardScanGate(0.14f,0.20f);
         private bool scannerBound;
         private Button guidanceButton,cameraToggle;
         private GameObject cameraPreviewPanel;
         private bool previewOpen;
         private TMP_Text[] ambientHints;
-        private readonly MultiCardBulkScanGate bulkGate=new MultiCardBulkScanGate();
+        private readonly MultiCardBulkScanGate bulkGate=new MultiCardBulkScanGate(0.14f,0.20f);
         private string bulkMessage="Önce kamera alanını boşalt.";
         private string scanMessage="Önce kamera alanını boşalt.";
         private Button play,draw,endTurn,enemyHero;
@@ -188,7 +188,7 @@ namespace CardGame.UI
             double average=cards.Count==0?0:cards.Average(c=>MultiCardMatch.CostOf(c));int cheap=cards.Count(c=>MultiCardMatch.CostOf(c)<=MultiCardRules.StartingMana);
             setupHelp.text="Kartları birlikte göster veya kamerayı masada gezdir. Aynı kart iki desteye eklenemez.\nKayıttan sonra fiziksel olarak karıştır.\nMana ortalaması: "+average.ToString("F1")+" · "+MultiCardRules.StartingMana+" ve altı: "+cheap+" kart. Ucuz ve pahalı kartları karıştır.";
             confirmDeck.interactable=deckRegistry.CanConfirm&&!handoff;undoDeck.interactable=cards.Count>0&&!handoff;
-            ownInfo.text="TOPLU TARAMA · Kartlar ve ArUco işaretleri birbirini kapatmasın.";enemyInfo.text="DESTE KAYDI · 20 FARKLI KART";
+            ownInfo.text="TOPLU TARAMA · Kartlar birbirini kapatmasın.";enemyInfo.text="DESTE KAYDI · 20 FARKLI KART";
             turnInfo.text="OYUNCU "+(deckRegistry.CurrentPlayer+1);status.text="Fiziksel desteni kaydet.";selection.text="20 kart tamamlanınca DESTENİ KAYDET.\nArdından fiziksel desteni karıştır.";
             play.interactable=draw.interactable=endTurn.interactable=enemyHero.interactable=discardButton.interactable=false;
             ArcaneUIHighlight.Show(enemyHero.gameObject,ArcaneUIHighlight.Kind.None);

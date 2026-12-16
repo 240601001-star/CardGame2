@@ -19,9 +19,9 @@ namespace CardGame.Core
         [SerializeField] private int[] player1Deck = { 0, 2, 4, 7, 8 };
         [SerializeField] private int[] player2Deck = { 1, 3, 5, 6, 9 };
         [Header("Scanning")]
-        [SerializeField, Min(0.5f)] private float spawnDebounce = 0.5f;
+        [SerializeField, Min(0.08f)] private float spawnDebounce = 0.14f;
         [Tooltip("Fresh, marker-free frames required before the next player / round.")]
-        [SerializeField, Min(0.3f)] private float despawnGrace = 1;
+        [SerializeField, Min(0.12f)] private float despawnGrace = 0.22f;
         [SerializeField, Range(0, 1)] private float zoneSplitY = 0.5f;
         [SerializeField] private bool enforcePlayerZones = true;
         [Header("Battle presentation (rules do not depend on this timer)")]
@@ -210,7 +210,7 @@ namespace CardGame.Core
             if (id < 0) return StatusMessage;
             if (HasUsedCard(id)) return "Bu kart maçta kullanıldı";
             if (!OwnsCard(CurrentTurnPlayer, id)) return "Kart diğer oyuncuya ait";
-            return id == _candidateID ? $"Doğrulanıyor: {Mathf.Max(0, _lastSeen - _firstSeen):F2}/{Mathf.Max(0.5f, spawnDebounce):F2} sn" : StatusMessage;
+            return id == _candidateID ? $"Doğrulanıyor: {Mathf.Max(0, _lastSeen - _firstSeen):F2}/{Mathf.Max(0.08f, spawnDebounce):F2} sn" : StatusMessage;
         }
         private void ResetCandidate() { _candidateID = _candidateZone = -1; _freshEvidence = false; }
         private void HandleMarkerDetected(int id, Vector2 position)
@@ -249,7 +249,7 @@ namespace CardGame.Core
             float now = Time.unscaledTime;
             if (_clearStart < 0 || now - _lastClearFrame > EvidenceTimeout) _clearStart = now;
             _lastClearFrame = now;
-            if (now - _clearStart < Mathf.Max(0.3f, despawnGrace)) return;
+            if (now - _clearStart < Mathf.Max(0.12f, despawnGrace)) return;
             AwaitingCardRemoval = false;
             _clearStart = _lastClearFrame = -1;
             // Only report removal for the last selected card, with its actual owner.
@@ -266,7 +266,7 @@ namespace CardGame.Core
             _freshEvidence = false;
             if (_candidateID < 0) return;
             if (Time.unscaledTime - _lastSeen > EvidenceTimeout) { ResetCandidate(); return; }
-            if (!fresh || _lastSeen - _firstSeen < Mathf.Max(0.5f, spawnDebounce)) return;
+            if (!fresh || _lastSeen - _firstSeen < Mathf.Max(0.08f, spawnDebounce)) return;
             CardData card = CardDatabaseManager.Instance?.GetCardByID(_candidateID);
             if (card == null) { StatusMessage = "CardData bulunamadı."; ResetCandidate(); return; }
             _selected[CurrentTurnPlayer] = card;
