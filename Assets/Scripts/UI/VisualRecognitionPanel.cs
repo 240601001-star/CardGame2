@@ -66,7 +66,7 @@ namespace CardGame.UI
             var background = ArcaneMainMenu.Box("VisualRecognitionPanel", root, 0, 0, 1, 1, Color.black);
             var image = background.GetComponent<Image>();
             image.sprite = null; image.color = new Color(.035f, .028f, .024f); image.raycastTarget = true;
-            ArcaneMainMenu.Label("VisualTitle", background, "ARUCO'SUZ HIZLI GÖRSEL TANIMA", .04f, .88f, .80f, .98f, 26, ArcaneMainMenu.Gold);
+            ArcaneMainMenu.Label("VisualTitle", background, "HIZLI GÖRSEL TANIMA", .04f, .88f, .80f, .98f, 26, ArcaneMainMenu.Gold);
             ArcaneMainMenu.Action("CloseVisualRecognition", background, "KAPAT", .82f, .89f, .96f, .98f, () => Destroy(gameObject));
 
             var area = ArcaneMainMenu.Box("VisualCameraArea", background, .04f, .17f, .68f, .86f, Color.black);
@@ -119,7 +119,7 @@ namespace CardGame.UI
             saveButton = ArcaneMainMenu.Action("SaveVisualDiagnostic", background, "İNCELEME İÇİN KAYDET", .71f, .09f, .96f, .16f, SaveDiagnostic);
             saveButton.interactable = false;
             saveButton.GetComponentInChildren<TMP_Text>().fontSize = 18;
-            ArcaneMainMenu.Label("VisualExperimentScope", background, "ArUco'suz anlık tanıma · Otomatik ayna ve açı düzeltme aktif\nKartı çerçeveye tutabilir veya kamerada serbestçe gösterebilirsin.", .04f, .035f, .68f, .15f, 16, Color.white);
+            ArcaneMainMenu.Label("VisualExperimentScope", background, "Anlık kart tanıma · Otomatik ayna ve açı düzeltme aktif\nKartı çerçeveye tutabilir veya kamerada serbestçe gösterebilirsin.", .04f, .035f, .68f, .15f, 16, Color.white);
 
             try
             {
