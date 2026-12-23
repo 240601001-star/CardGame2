@@ -1,4 +1,4 @@
-﻿using CardGame.Core;
+using CardGame.Core;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -29,15 +29,22 @@ namespace CardGame.UI
         private void Awake()
         {
             modesButton.onClick.AddListener(ShowModes);settingsButton.onClick.AddListener(ShowSettings);quitButton.onClick.AddListener(Quit);
-            localButton.onClick.AddListener(PlayLocal);multiButton.onClick.AddListener(()=>Load(MultiCardTable.SceneName));
+            localButton.onClick.AddListener(PlayLocal);multiButton.onClick.AddListener(()=>{ArcaneTestMode.ResetForPhysicalPlay();Load(MultiCardTable.SceneName);});
             backButton.onClick.AddListener(ShowModes);saveButton.onClick.AddListener(SaveSettings);
             volume.onValueChanged.AddListener(value=>{volumeValue.text=Mathf.RoundToInt(value*100)+"%";AudioListener.volume=value;});
             PolishVolumeSlider();BindPhoneLobby();
+            var leftRoot = modesButton.transform.parent;
+            Rect(modesButton.GetComponent<RectTransform>(), .075f, .56f, .39f, .64f);
+            Action("TestModeButton", leftRoot, "HIZLI TEST · KAMERASIZ", .075f, .46f, .39f, .54f, () => ArcaneTestHubPanel.Open(transform));
+            Action("CollectionButton", leftRoot, "KART KOLEKSİYONU", .075f, .36f, .39f, .44f, () => ArcaneCollectionPanel.Open(transform));
+            Rect(settingsButton.GetComponent<RectTransform>(), .075f, .26f, .39f, .34f);
+            Rect(quitButton.GetComponent<RectTransform>(), .075f, .16f, .39f, .24f);
             Action("VisualRecognitionTestButton",modes.transform,"GÖRSELDEN TANIMA · DENEY",.075f,.005f,.925f,.09f,()=>VisualRecognitionPanel.Open(transform));
             var onlineEntry=modes.transform.Find("OnlineButton");if(onlineEntry!=null)Rect(onlineEntry.GetComponent<RectTransform>(),.075f,.10f,.925f,.18f);
             Rect(multiButton.GetComponent<RectTransform>(),.085f,.195f,.915f,.29f);
             Rect(settingsStatus.rectTransform,.08f,.755f,.92f,.80f);
-            Action("FeedbackSettingsButton",settings.transform,"GERİ BİLDİRİM",.08f,.16f,.92f,.235f,()=>ArcaneFeedbackOptions.Show(transform));
+            Action("FeedbackSettingsButton",settings.transform,"GERİ BİLDİRİM",.08f,.16f,.48f,.235f,()=>ArcaneFeedbackOptions.Show(transform));
+            Action("CameraSettingsButton",settings.transform,"KAMERA AYARLARI",.52f,.16f,.92f,.235f,()=>ArcaneCameraSettingsPanel.Open(transform));
             if(ArcaneMobile.Enabled){multiButton.GetComponentInChildren<TMP_Text>(true).text="FİZİKSEL KART · TELEFON TESTİ";var online=modes.transform.Find("OnlineButton");if(online!=null)online.gameObject.SetActive(false);}
             ShowModes();
         }
@@ -75,7 +82,7 @@ namespace CardGame.UI
             AudioListener.volume=volume.value;Screen.fullScreen=fullscreen.isOn;QualitySettings.SetQualityLevel(quality.value);
             PlayerPrefs.SetFloat(VolumeKey,volume.value);PlayerPrefs.SetInt(FullscreenKey,fullscreen.isOn?1:0);PlayerPrefs.SetInt(QualityKey,quality.value);PlayerPrefs.Save();settingsStatus.text="Ayarlar kaydedildi.";ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Scan);
         }
-        public void PlayLocal(){Load(DuelSceneName);}
+        public void PlayLocal(){ArcaneTestMode.ResetForPhysicalPlay();Load(DuelSceneName);}
         private void Load(string scene)
         {
             if(loading)return;

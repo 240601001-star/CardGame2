@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CardGame.Core;
@@ -23,6 +23,12 @@ namespace CardGame.UI
         private GameObject cameraPreviewPanel;
         private bool previewOpen;
         private TMP_Text[] ambientHints;
+        private GameObject testToolbar, combatLogPanel;
+        private Button loadSavedDecksButton, testAiButton, testSkipHandoffButton, testToolsToggle, handToggleButton, combatLogToggle;
+        private TMP_Text combatLogText;
+        private bool aiRunning, handCollapsed, testToolsOpen, combatLogOpen;
+        private RectTransform dividerRect;
+        private readonly List<string> combatLog = new List<string>(10);
         private readonly MultiCardBulkScanGate bulkGate=new MultiCardBulkScanGate(0.14f,0.20f);
         private string bulkMessage="Önce kamera alanını boşalt.";
         private string scanMessage="Önce kamera alanını boşalt.";
@@ -47,24 +53,26 @@ namespace CardGame.UI
         public void Initialize()
         {
             if(canvas!=null)return;
-            canvas=ArcaneMainMenu.CreateCanvas("MultiCardCanvas",10);canvas.SetParent(transform,false);canvas=ArcaneUIFactory.SafeContent(canvas);
-            ArcaneMainMenu.Box("Background",canvas,0,0,1,1,ArcaneMainMenu.Ink);
-            ArcaneMainMenu.Label("Title",canvas,"ARCANE DUEL  /  FİZİKSEL DESTE",.025f,.925f,.65f,.99f,25,ArcaneMainMenu.Gold,TextAnchor.MiddleLeft);
-            ArcaneMainMenu.Action("TableMenuButton",canvas,"MENÜ",.91f,.935f,.985f,.985f,()=>{feedback.Clear();scanGate.Lock();leavePanel.SetActive(true);});
-            ArcaneMainMenu.Action("DeckSetupButton",canvas,"DESTE",.82f,.935f,.90f,.985f,RequestDeckReset);
-            ArcaneMainMenu.Action("RulesButton",canvas,"KURALLAR",.68f,.935f,.79f,.985f,ShowRules);
-            enemyInfo=ArcaneMainMenu.Label("EnemyInfo",canvas,"",.025f,.84f,.48f,.92f,19,Color.white,TextAnchor.MiddleLeft);
-            enemyInfo.rectTransform.anchorMax=new Vector2(.44f,.92f);
-            enemyHero=ArcaneMainMenu.Action("EnemyHeroButton",canvas,"RAKİP KAHRAMAN",.45f,.845f,.655f,.915f,()=>AttackTarget(-1));
-            discardButton=ArcaneMainMenu.Action("DiscardButton",canvas,"KULLANILMIŞ",.67f,.845f,.79f,.915f,ShowDiscard);
-            enemyBoard=ArcaneMainMenu.Box("EnemyBoard",canvas,.025f,.59f,.79f,.825f,new Color(.14f,.09f,.14f));
+            var rootCanvas=ArcaneMainMenu.CreateCanvas("MultiCardCanvas",10);rootCanvas.SetParent(transform,false);
+            ArcaneUIFactory.FullBackdrop("Background",rootCanvas,ArcaneMainMenu.Ink);
+            canvas=ArcaneUIFactory.SafeContent(rootCanvas);
+            ArcaneMainMenu.Label("Title",canvas,"ARCANE DUEL  /  FİZİKSEL DESTE",.02f,.92f,.33f,.98f,22,ArcaneMainMenu.Gold,TextAnchor.MiddleLeft);
+            ArcaneMainMenu.Action("TableMenuButton",canvas,"MENÜ",.85f,.92f,.98f,.98f,()=>{feedback.Clear();scanGate.Lock();leavePanel.SetActive(true);});
+            ArcaneMainMenu.Action("DeckSetupButton",canvas,"DESTE",.73f,.92f,.84f,.98f,RequestDeckReset);
+            ArcaneMainMenu.Action("RulesButton",canvas,"KURALLAR",.61f,.92f,.72f,.98f,ShowRules);
+            enemyInfo=ArcaneMainMenu.Label("EnemyInfo",canvas,"",.02f,.845f,.42f,.91f,18,Color.white,TextAnchor.MiddleLeft);
+            enemyHero=ArcaneMainMenu.Action("EnemyHeroButton",canvas,"RAKİP KAHRAMAN",.43f,.845f,.60f,.91f,()=>AttackTarget(-1));
+            discardButton=ArcaneMainMenu.Action("DiscardButton",canvas,"KULLANILMIŞ",.61f,.845f,.70f,.91f,ShowDiscard);
+            combatLogToggle=ArcaneMainMenu.Action("CombatLogButton",canvas,"GÜNLÜK",.71f,.845f,.80f,.91f,()=>{combatLogOpen=!combatLogOpen;RefreshDrawers();});
+            enemyBoard=ArcaneMainMenu.Box("EnemyBoard",canvas,.02f,.59f,.80f,.835f,new Color(.14f,.09f,.14f));
             ArcaneMainMenu.Label("EnemyBoardHeading",canvas,"RAKİP MASASI",.04f,.784f,.3f,.814f,12,new Color(.73f,.57f,.62f),TextAnchor.MiddleLeft);
-            ArcaneMainMenu.Box("Divider",canvas,.025f,.558f,.79f,.56f,new Color(.45f,.35f,.18f));
-            ownBoard=ArcaneMainMenu.Box("OwnBoard",canvas,.025f,.31f,.79f,.545f,new Color(.075f,.14f,.15f));
+            dividerRect=ArcaneMainMenu.Box("Divider",canvas,.02f,.57f,.80f,.575f,new Color(.45f,.35f,.18f));
+            ownBoard=ArcaneMainMenu.Box("OwnBoard",canvas,.02f,.325f,.80f,.565f,new Color(.075f,.14f,.15f));
             ArcaneMainMenu.Label("OwnBoardHeading",canvas,"SENİN MASAN",.04f,.504f,.3f,.534f,12,new Color(.52f,.74f,.70f),TextAnchor.MiddleLeft);
-            ownInfo=ArcaneMainMenu.Label("OwnInfo",canvas,"",.025f,.25f,.79f,.305f,19,ArcaneMainMenu.Gold,TextAnchor.MiddleLeft);
-            hand=ArcaneMainMenu.Box("Hand",canvas,.025f,.025f,.79f,.245f,ArcaneMainMenu.Panel);
-            var sidebar=ArcaneMainMenu.Box("Controls",canvas,.815f,.025f,.985f,.92f,ArcaneMainMenu.Panel);
+            ownInfo=ArcaneMainMenu.Label("OwnInfo",canvas,"",.02f,.26f,.66f,.315f,18,ArcaneMainMenu.Gold,TextAnchor.MiddleLeft);
+            handToggleButton=ArcaneMainMenu.Action("HandToggleButton",canvas,"ELİM ▼",.67f,.26f,.80f,.315f,()=>{handCollapsed=!handCollapsed;ApplyHandCollapseLayout();});
+            hand=ArcaneMainMenu.Box("Hand",canvas,.02f,.02f,.80f,.25f,ArcaneMainMenu.Panel);
+            var sidebar=ArcaneMainMenu.Box("Controls",canvas,.815f,.02f,.98f,.91f,ArcaneMainMenu.Panel);
             turnInfo=ArcaneMainMenu.Label("TurnInfo",sidebar,"",.06f,.90f,.94f,.99f,20,ArcaneMainMenu.Gold);
             status=ArcaneMainMenu.Label("Status",sidebar,"",.07f,.44f,.93f,.56f,13,Color.white);
             selection=ArcaneMainMenu.Label("Selection",sidebar,"Bir el kartı seç.",.07f,.30f,.93f,.44f,13,Color.white);
@@ -89,15 +97,17 @@ namespace CardGame.UI
             leaveText.text="Devam eden maç sona erecek.";
             ArcaneMainMenu.Action("CancelTableLeaveButton",leavePanel.transform,"VAZGEÇ",.28f,.31f,.48f,.40f,()=>leavePanel.SetActive(false));
             ArcaneMainMenu.Action("ConfirmTableLeaveButton",leavePanel.transform,"ANA MENÜ",.52f,.31f,.72f,.40f,()=>SceneManager.LoadSceneAsync(ArcaneMainMenu.SceneName));
-            feedback=canvas.gameObject.AddComponent<ArcaneUIFeedback>();if(ArcaneMobile.Enabled)ConfigureMobile();BuildGuidance();leavePanel.SetActive(false);ResetDecks();
+            feedback=canvas.gameObject.AddComponent<ArcaneUIFeedback>();if(ArcaneMobile.Enabled)ConfigureMobile();BuildGuidance();BuildTestToolbar();leavePanel.SetActive(false);
+            if (ArcaneTestMode.Enabled || ArcaneTestMode.MultiCardDigital) StartDigitalMatch();
+            else ResetDecks();
         }
         private void BuildGuidance()
         {
             var nodes=canvas.GetComponentsInChildren<RectTransform>(true);
             var title=nodes.First(t=>t.name=="Title");
             if(ArcaneMobile.Enabled)ArcaneUIFactory.Rect(title,.02f,.90f,.32f,.99f);
-            else ArcaneUIFactory.Rect(title,.025f,.925f,.50f,.99f);
-            guidanceButton=ArcaneMainMenu.Action("GuidanceButton",canvas,ArcaneGuidance.ButtonLabel,ArcaneMobile.Enabled?.33f:.52f,ArcaneMobile.Enabled?.90f:.935f,ArcaneMobile.Enabled?.48f:.65f,ArcaneMobile.Enabled?.99f:.985f,ToggleGuidance);
+            else ArcaneUIFactory.Rect(title,.02f,.92f,.33f,.98f);
+            guidanceButton=ArcaneMainMenu.Action("GuidanceButton",canvas,ArcaneGuidance.ButtonLabel,ArcaneMobile.Enabled?.33f:.34f,ArcaneMobile.Enabled?.90f:.92f,ArcaneMobile.Enabled?.48f:.46f,ArcaneMobile.Enabled?.99f:.98f,ToggleGuidance);
             cameraPreviewPanel=nodes.First(t=>t.name=="CameraPreviewBox").gameObject;
             ArcaneUIFactory.Rect((RectTransform)cameraPreviewPanel.transform,.07f,ArcaneMobile.Enabled?.73f:.76f,.93f,ArcaneMobile.Enabled?.91f:.89f);
             cameraToggle=ArcaneMainMenu.Action("CameraViewButton",cameraPreviewPanel.transform.parent,"KAMERA",.07f,ArcaneMobile.Enabled?.65f:.69f,.93f,ArcaneMobile.Enabled?.72f:.75f,()=>{previewOpen=!previewOpen;ApplyGuidance();});
@@ -108,6 +118,14 @@ namespace CardGame.UI
         private void LateUpdate(){ApplyGuidance();}
         private void ApplyGuidance()
         {
+            if (testToolsToggle != null) testToolsToggle.gameObject.SetActive(Match != null && !Match.PhysicalMode);
+            if (testToolbar != null) testToolbar.SetActive(Match != null && !Match.PhysicalMode && testToolsOpen);
+            if (ArcaneTestMode.Enabled || ArcaneTestMode.MultiCardDigital)
+            {
+                cameraPreviewPanel.SetActive(false);
+                cameraToggle.gameObject.SetActive(false);
+                if (scanStatus != null) scanStatus.gameObject.SetActive(false);
+            }
             if(guidanceButton==null)return;
             bool help=ArcaneGuidance.Visible;
             guidanceButton.GetComponentInChildren<TMP_Text>().text=ArcaneGuidance.ButtonLabel;
@@ -162,8 +180,10 @@ namespace CardGame.UI
             setupLeft=ArcaneMainMenu.Label("SetupCardsLeft",root,"",.055f,.24f,.48f,.68f,20,Color.white,TextAnchor.UpperLeft);
             setupRight=ArcaneMainMenu.Label("SetupCardsRight",root,"",.52f,.24f,.945f,.68f,20,Color.white,TextAnchor.UpperLeft);
             setupMessage=ArcaneMainMenu.Label("SetupMessage",root,"",.055f,.15f,.945f,.23f,18,ArcaneMainMenu.Gold);
-            undoDeck=ArcaneMainMenu.Action("UndoDeckCardButton",root,"SON KAYDI GERİ AL",.055f,.035f,.40f,.13f,UndoRegisteredCard);
-            confirmDeck=ArcaneMainMenu.Action("ConfirmDeckButton",root,"DESTENİ KAYDET",.45f,.035f,.945f,.13f,ConfirmRegisteredDeck);
+            undoDeck=ArcaneMainMenu.Action("UndoDeckCardButton",root,"SON KAYDI GERİ AL",.055f,.035f,.30f,.13f,UndoRegisteredCard);
+            loadSavedDecksButton=ArcaneMainMenu.Action("LoadSavedDecksButton",root,"KAYITLI DESTE",.32f,.035f,.52f,.13f,LoadSavedPhysicalDecks);
+            ArcaneMainMenu.Action("DigitalQuickStartButton",root,"KAMERASIZ BAŞLAT",.54f,.035f,.73f,.13f,StartDigitalMatch);
+            confirmDeck=ArcaneMainMenu.Action("ConfirmDeckButton",root,"DESTENİ KAYDET",.75f,.035f,.945f,.13f,ConfirmRegisteredDeck);
             discardPanel=ArcaneMainMenu.Box("DiscardPanel",canvas,0,0,1,1,new Color(.025f,.03f,.065f,.99f)).gameObject;discardPanel.GetComponent<Image>().raycastTarget=true;
             ArcaneMainMenu.Label("Title",discardPanel.transform,"KULLANILMIŞ KARTLAR",.10f,.82f,.90f,.95f,34,ArcaneMainMenu.Gold);
             discardLeft=ArcaneMainMenu.Label("Player1Discard",discardPanel.transform,"",.10f,.24f,.47f,.80f,17,Color.white,TextAnchor.UpperLeft);
@@ -188,6 +208,7 @@ namespace CardGame.UI
             double average=cards.Count==0?0:cards.Average(c=>MultiCardMatch.CostOf(c));int cheap=cards.Count(c=>MultiCardMatch.CostOf(c)<=MultiCardRules.StartingMana);
             setupHelp.text="Kartları birlikte göster veya kamerayı masada gezdir. Aynı kart iki desteye eklenemez.\nKayıttan sonra fiziksel olarak karıştır.\nMana ortalaması: "+average.ToString("F1")+" · "+MultiCardRules.StartingMana+" ve altı: "+cheap+" kart. Ucuz ve pahalı kartları karıştır.";
             confirmDeck.interactable=deckRegistry.CanConfirm&&!handoff;undoDeck.interactable=cards.Count>0&&!handoff;
+            if(loadSavedDecksButton!=null)loadSavedDecksButton.interactable=ArcaneDeckStorage.HasSavedDecks&&!handoff;
             ownInfo.text="TOPLU TARAMA · Kartlar birbirini kapatmasın.";enemyInfo.text="DESTE KAYDI · 20 FARKLI KART";
             turnInfo.text="OYUNCU "+(deckRegistry.CurrentPlayer+1);status.text="Fiziksel desteni kaydet.";selection.text="20 kart tamamlanınca DESTENİ KAYDET.\nArdından fiziksel desteni karıştır.";
             play.interactable=draw.interactable=endTurn.interactable=enemyHero.interactable=discardButton.interactable=false;
@@ -239,7 +260,7 @@ namespace CardGame.UI
         {
             if(Match!=null||handoff||ModalOpen||!deckRegistry.Confirm()){Refresh();return;}
             scanGate.Lock();
-            if(deckRegistry.IsComplete){Restart();return;}
+            if(deckRegistry.IsComplete){ArcaneDeckStorage.SaveDecks(deckRegistry.GetDeck(0),deckRegistry.GetDeck(1));Restart();return;}
             handoff=true;passText.text="Oyuncu 1: desteni kenara ayır.\nEkranı Oyuncu 2'ye devret; kendi 20 kartını kaydetsin.";passPanel.SetActive(true);Refresh();
         }
         public void UndoRegisteredCard()
@@ -262,7 +283,7 @@ namespace CardGame.UI
             if(!CanInteract)return;
             bool played=Match.Play(selectedHand);
             if(played){selectedHand=-1;scanGate.Lock();}Refresh();
-            if(played&&ownViews.TryGetValue(Match.GetPlayer(Match.CurrentPlayer).Board.Count-1,out var view))feedback.Played(ArcaneUIFeedback.Center(view));
+            if(played&&ownViews.TryGetValue(Match.GetPlayer(Match.CurrentPlayer).Board.Count-1,out var view)){feedback.Played(ArcaneUIFeedback.Center(view));feedback.CardPop(view);}
         }
         public void SelectAttacker(int index)
         {
@@ -283,16 +304,33 @@ namespace CardGame.UI
             bool accepted=Match.Attack(selectedAttacker,index);
             if(accepted){selectedAttacker=-1;scanGate.Lock();}Refresh();
             if(!accepted)return;
+            var outcome = Match.LastAttack;
             RectTransform defenderMotion=index<0?enemyHero.GetComponent<RectTransform>():target!=null&&target.Health>0&&enemyViews.TryGetValue(index,out var defender)?defender:null;
             feedback.Strike(from,to,defenderMotion);
-            feedback.Damage(oldTargetHP-Mathf.Max(0,target!=null?target.Health:enemy.Health),to,target!=null?target.Card.cardName:"RAKİP KAHRAMAN");
-            if(target!=null){feedback.Strike(to,from,attacker.Health>0&&ownViews.TryGetValue(attackerSlot,out var survivor)?survivor:null);feedback.Damage(oldAttackerHP-Mathf.Max(0,attacker.Health),from,attacker.Card.cardName);}
+            if (outcome != null && outcome.TargetShieldBroken) feedback.ShieldBreak(to);
+            else feedback.Damage(oldTargetHP-Mathf.Max(0,target!=null?target.Health:enemy.Health),to,target!=null?CardAbilities.FormatCardName(target.Card.cardName):"RAKİP KAHRAMAN");
+            if (outcome != null && outcome.VenomToTarget > 0) feedback.Venom(outcome.VenomToTarget, to);
+            if (outcome != null && outcome.TargetDied) feedback.DeathBurst(to);
+            if (outcome != null && outcome.AttackerHealed > 0) feedback.Heal(outcome.AttackerHealed, ArcaneUIFeedback.Center(ownInfo.transform));
+            if(target!=null){
+                feedback.Strike(to,from,attacker.Health>0&&ownViews.TryGetValue(attackerSlot,out var survivor)?survivor:null);
+                if (outcome != null && outcome.AttackerShieldBroken) feedback.ShieldBreak(from);
+                else feedback.Damage(oldAttackerHP-Mathf.Max(0,attacker.Health),from,CardAbilities.FormatCardName(attacker.Card.cardName));
+                if (outcome != null && outcome.VenomToAttacker > 0) feedback.Venom(outcome.VenomToAttacker, from);
+                if (outcome != null && outcome.AttackerDied) feedback.DeathBurst(from);
+            }
+            if (outcome != null) AddCombatLog($"{outcome.AttackerName} → {outcome.TargetName} ({outcome.DamageToTarget} hasar)");
         }
         public void EndTurn()
         {
             if(!CanInteract||!Match.EndTurn())return;
-            feedback.Clear();selectedHand=selectedAttacker=-1;scanGate.Lock();handoff=!Match.IsOver;Refresh();
-            passText.text="Ekranı Oyuncu "+(Match.CurrentPlayer+1)+"'e devret.\nDestenden 1 kart çek; hazır olduğunda okut.";passPanel.SetActive(handoff);
+            feedback.Clear();selectedHand=selectedAttacker=-1;scanGate.Lock();
+            bool skip = ArcaneTestMode.SkipHandoff || ArcaneTestMode.VsAI || !Match.PhysicalMode && ArcaneTestMode.Enabled;
+            handoff=!Match.IsOver && !skip;Refresh();
+            if (handoff)
+            {
+                passText.text="Ekranı Oyuncu "+(Match.CurrentPlayer+1)+"'e devret.\nDestenden 1 kart çek; hazır olduğunda okut.";passPanel.SetActive(true);
+            }
         }
         public void ConfirmHandoff(){if(handoff)ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Turn);handoff=false;scanGate.Lock();scanMessage="Önce kamera alanını boşalt; sonra tek kart okut.";passPanel.SetActive(false);Refresh();}
         public void Refresh()
@@ -425,8 +463,184 @@ namespace CardGame.UI
             }
             scanMessage="Kart aktif oyuncunun elinde değil veya masada hazır değil.";if(!ArcaneGuidance.Visible&&feedback!=null)feedback.Popup("KART KULLANILAMIYOR",ArcaneUIFeedback.Center(hand),new Color(1,.55f,.4f));return false;
         }
+        private void BuildTestToolbar()
+        {
+            testToolsToggle = ArcaneMainMenu.Action("TestToolsToggle", canvas, "TEST ▼", 0.47f, 0.92f, 0.60f, 0.98f, () =>
+            {
+                testToolsOpen = !testToolsOpen;
+                RefreshDrawers();
+            });
+            testToolsToggle.GetComponentInChildren<TMP_Text>().fontSize = 15;
+
+            testToolbar = ArcaneMainMenu.Box("DigitalTestToolbar", canvas, 0.46f, 0.44f, 0.78f, 0.91f, ArcaneMainMenu.Panel).gameObject;
+            testToolbar.GetComponent<Image>().raycastTarget = true;
+            testAiButton = ArcaneMainMenu.Action("DT_AI", testToolbar.transform, "", 0.06f, 0.84f, 0.94f, 0.96f, () =>
+            {
+                ArcaneTestMode.VsAI = !ArcaneTestMode.VsAI;
+                RefreshTestToolbar();
+            });
+            testSkipHandoffButton = ArcaneMainMenu.Action("DT_Handoff", testToolbar.transform, "", 0.06f, 0.70f, 0.94f, 0.82f, () =>
+            {
+                ArcaneTestMode.SkipHandoff = !ArcaneTestMode.SkipHandoff;
+                RefreshTestToolbar();
+            });
+            ArcaneMainMenu.Action("DT_Mana", testToolbar.transform, "+3 MANA", 0.06f, 0.56f, 0.94f, 0.68f, () =>
+            {
+                Match?.GrantBonusMana(3); Refresh();
+            });
+            ArcaneMainMenu.Action("DT_Draw", testToolbar.transform, "+1 KART ÇEK", 0.06f, 0.42f, 0.94f, 0.54f, () =>
+            {
+                Match?.ForceDrawCard(); Refresh();
+            });
+            ArcaneMainMenu.Action("DT_Fatigue", testToolbar.transform, "YORGUNLUK TESTİ", 0.06f, 0.28f, 0.94f, 0.40f, () =>
+            {
+                Match?.EmptyCurrentDeck(); Match?.ForceDrawCard(); Refresh();
+            });
+            ArcaneMainMenu.Action("DT_Restart", testToolbar.transform, "YENİ DİJİTAL MAÇ", 0.06f, 0.14f, 0.94f, 0.26f, StartDigitalMatch);
+            ArcaneMainMenu.Action("DT_Close", testToolbar.transform, "KAPAT", 0.06f, 0.02f, 0.94f, 0.12f, () =>
+            {
+                testToolsOpen = false;
+                RefreshDrawers();
+            });
+
+            // Collapsible Combat Log panel
+            combatLogPanel = ArcaneMainMenu.Box("CombatLogPanel", canvas, 0.42f, 0.46f, 0.80f, 0.835f, new Color(0.06f, 0.06f, 0.08f, 0.95f)).gameObject;
+            combatLogPanel.GetComponent<Image>().raycastTarget = true;
+            ArcaneMainMenu.Label("CLTitle", combatLogPanel.transform, "SAVAŞ GÜNLÜĞÜ", 0.05f, 0.84f, 0.80f, 0.96f, 16, ArcaneMainMenu.Gold, TextAnchor.MiddleLeft);
+            ArcaneMainMenu.Action("CLClose", combatLogPanel.transform, "×", 0.84f, 0.84f, 0.96f, 0.96f, () => { combatLogOpen = false; RefreshDrawers(); });
+            combatLogText = ArcaneMainMenu.Label("CLText", combatLogPanel.transform, "Henüz hamle yok.", 0.05f, 0.06f, 0.95f, 0.82f, 13, Color.white, TextAnchor.UpperLeft);
+
+            RefreshTestToolbar();
+            RefreshDrawers();
+        }
+
+        private void RefreshDrawers()
+        {
+            if (testToolbar != null) testToolbar.SetActive(Match != null && !Match.PhysicalMode && testToolsOpen);
+            if (testToolsToggle != null)
+            {
+                testToolsToggle.gameObject.SetActive(Match != null && !Match.PhysicalMode);
+                testToolsToggle.GetComponentInChildren<TMP_Text>().text = testToolsOpen ? "TEST ▲" : "TEST ▼";
+            }
+            if (combatLogPanel != null) combatLogPanel.SetActive(combatLogOpen);
+        }
+
+        private void ApplyHandCollapseLayout()
+        {
+            if (hand == null || ownBoard == null || enemyBoard == null || dividerRect == null || ownInfo == null || handToggleButton == null) return;
+            hand.gameObject.SetActive(!handCollapsed);
+            handToggleButton.GetComponentInChildren<TMP_Text>().text = handCollapsed ? "ELİM ▲" : "ELİM ▼";
+            if (handCollapsed)
+            {
+                ArcaneUIFactory.Rect((RectTransform)enemyBoard, 0.02f, 0.50f, 0.80f, 0.835f);
+                ArcaneUIFactory.Rect(dividerRect, 0.02f, 0.475f, 0.80f, 0.48f);
+                ArcaneUIFactory.Rect((RectTransform)ownBoard, 0.02f, 0.10f, 0.80f, 0.465f);
+                ArcaneUIFactory.Rect(ownInfo.rectTransform, 0.02f, 0.025f, 0.66f, 0.085f);
+                ArcaneUIFactory.Rect(handToggleButton.GetComponent<RectTransform>(), 0.67f, 0.025f, 0.80f, 0.085f);
+            }
+            else
+            {
+                ArcaneUIFactory.Rect((RectTransform)enemyBoard, 0.02f, 0.59f, 0.80f, 0.835f);
+                ArcaneUIFactory.Rect(dividerRect, 0.02f, 0.57f, 0.80f, 0.575f);
+                ArcaneUIFactory.Rect((RectTransform)ownBoard, 0.02f, 0.325f, 0.80f, 0.565f);
+                ArcaneUIFactory.Rect(ownInfo.rectTransform, 0.02f, 0.26f, 0.66f, 0.315f);
+                ArcaneUIFactory.Rect(handToggleButton.GetComponent<RectTransform>(), 0.67f, 0.26f, 0.80f, 0.315f);
+            }
+        }
+
+        private void RefreshTestToolbar()
+        {
+            if (testAiButton != null) testAiButton.GetComponentInChildren<TMP_Text>().text = "AI: " + (ArcaneTestMode.VsAI ? "AÇIK" : "KAPALI");
+            if (testSkipHandoffButton != null) testSkipHandoffButton.GetComponentInChildren<TMP_Text>().text = "DEVİR: " + (ArcaneTestMode.SkipHandoff ? "ATLA" : "AÇIK");
+        }
+
+        public void StartDigitalMatch()
+        {
+            if (feedback != null) feedback.Clear();
+            resultSoundPlayed = false;
+            var allCards = Resources.LoadAll<CardData>("Cards");
+            Match = new MultiCardMatch(allCards, Environment.TickCount);
+            selectedHand = selectedAttacker = -1;
+            handoff = false;
+            combatLog.Clear();
+            if (setupPanel != null) setupPanel.SetActive(false);
+            if (passPanel != null) passPanel.SetActive(false);
+            if (discardPanel != null) discardPanel.SetActive(false);
+            RefreshTestToolbar();
+            Refresh();
+        }
+
+        public void LoadSavedPhysicalDecks()
+        {
+            var allCards = Resources.LoadAll<CardData>("Cards");
+            if (!ArcaneDeckStorage.TryLoadDecks(allCards, out var p1, out var p2))
+            {
+                bulkMessage = "Kayıtlı deste bulunamadı veya geçersiz.";
+                Refresh();
+                return;
+            }
+            if (feedback != null) feedback.Clear();
+            resultSoundPlayed = false;
+            Match = MultiCardMatch.CreatePhysical(p1, p2);
+            selectedHand = selectedAttacker = -1;
+            scanGate.Lock();
+            handoff = true;
+            setupPanel.SetActive(false);
+            discardPanel.SetActive(false);
+            passText.text = "Kayıtlı desteler yüklendi. Fiziksel olarak karıştırın.\nOyuncu 1, destenden " + MultiCardRules.FirstOpeningCards + " kart çek; hazır olduğunda tek tek okut.";
+            passPanel.SetActive(true);
+            Refresh();
+        }
+
+        private void AddCombatLog(string entry)
+        {
+            if (string.IsNullOrEmpty(entry)) return;
+            combatLog.Add("• " + entry);
+            if (combatLog.Count > 10) combatLog.RemoveAt(0);
+            if (combatLogText != null) combatLogText.text = string.Join("\n", combatLog);
+        }
+
+        private System.Collections.IEnumerator RunMultiCardAI()
+        {
+            aiRunning = true;
+            while (ArcaneTestMode.VsAI && Match != null && !Match.IsOver && Match.CurrentPlayer == 1 && !handoff)
+            {
+                yield return new WaitForSecondsRealtime(0.55f);
+                if (Match == null || Match.IsOver || Match.CurrentPlayer != 1 || !ArcaneTestMode.VsAI) break;
+                var action = ArcaneAI.DecideMultiCardAction(Match);
+                if (action.Kind == MultiCardAIActionKind.PlayCard)
+                {
+                    selectedHand = action.IndexA;
+                    PlaySelected();
+                }
+                else if (action.Kind == MultiCardAIActionKind.AttackUnit)
+                {
+                    selectedAttacker = action.IndexA;
+                    AttackTarget(action.IndexB);
+                }
+                else if (action.Kind == MultiCardAIActionKind.AttackHero)
+                {
+                    selectedAttacker = action.IndexA;
+                    AttackTarget(-1);
+                }
+                else if (action.Kind == MultiCardAIActionKind.ExtraDraw)
+                {
+                    RequestExtraDraw();
+                }
+                else if (action.Kind == MultiCardAIActionKind.EndTurn)
+                {
+                    EndTurn();
+                    break;
+                }
+                else break;
+            }
+            aiRunning = false;
+        }
+
         private void Update()
         {
+            if (ArcaneTestMode.VsAI && Match != null && !Match.IsOver && Match.CurrentPlayer == 1 && !handoff && !aiRunning)
+                StartCoroutine(RunMultiCardAI());
             if(scanner==null||scanStatus==null)return;
             scanner.BulkRegistrationMode=Match==null&&CanScan;
             if(!CanScan){scanGate.Lock();bulkGate.Reset();return;}
@@ -447,13 +661,27 @@ namespace CardGame.UI
             button.GetComponent<Image>().color=selected?new Color(1f,.88f,.62f):Color.white;
             var rect=button.transform;var art=ArcaneMainMenu.Box("Portrait",rect,.06f,.43f,.94f,.96f,Color.white).GetComponent<Image>();
             art.sprite=Portrait(card);art.preserveAspect=true;art.enabled=art.sprite!=null;
-            var label=ArcaneMainMenu.Label("Name",rect,card.cardName,.04f,.25f,.96f,.43f,12,Color.white);label.enableAutoSizing=true;label.fontSizeMin=10;label.fontSizeMax=18;
+            var label=ArcaneMainMenu.Label("Name",rect,CardAbilities.FormatCardName(card.cardName),.04f,.25f,.96f,.43f,12,Color.white);label.enableAutoSizing=true;label.fontSizeMin=10;label.fontSizeMax=18;
             ArcaneMainMenu.Label("Stats",rect,$"{atk} ATK  /  {hp} CAN",.04f,.065f,.96f,.22f,isHand?11:13,ArcaneMainMenu.Gold);
+            var ab = CardAbilities.Of(card);
             if(isHand)
             {
                 var cost=ArcaneMainMenu.Box("Cost",rect,0,.75f,.30f,1,blue);ArcaneMainMenu.Label("Value",cost,MultiCardMatch.CostOf(card).ToString(),0,0,1,1,17,Color.white);
+                if (ab != CardAbility.None)
+                {
+                    var badge = ArcaneMainMenu.Box("Cost", rect, 0.34f, 0.82f, 0.98f, 0.98f, CardAbilities.BadgeColor(ab));
+                    ArcaneMainMenu.Label("Ability", badge, CardAbilities.Label(ab), 0, 0, 1, 1, 9, Color.white);
+                }
             }
-            else if(!string.IsNullOrEmpty(ready))ArcaneMainMenu.Label("Ready",rect,ready,0,.87f,1,1,10,Color.white);
+            else
+            {
+                if (!string.IsNullOrEmpty(ready)) ArcaneMainMenu.Label("Ready", rect, ready, 0, .87f, 1, 1, 10, Color.white);
+                if (ab != CardAbility.None)
+                {
+                    var badge = ArcaneMainMenu.Box("Cost", rect, 0.04f, 0.72f, 0.96f, 0.86f, CardAbilities.BadgeColor(ab));
+                    ArcaneMainMenu.Label("Ability", badge, CardAbilities.Label(ab), 0, 0, 1, 1, 9, Color.white);
+                }
+            }
             return button;
         }
         private Sprite Portrait(CardData card)

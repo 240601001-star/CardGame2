@@ -13,9 +13,29 @@ namespace CardGame.Core
         {
             public readonly CardData Card;
             public readonly int Attack;
+            public readonly CardAbility Ability;
+            public bool HasShield { get; internal set; }
             public int Health { get; internal set; }
             public bool Ready { get; internal set; }
-            internal Unit(CardData card) { Card=card; Attack=AttackOf(card); Health=HealthOf(card); }
+            internal Unit(CardData card)
+            {
+                Card = card;
+                Attack = AttackOf(card);
+                Health = HealthOf(card);
+                Ability = CardAbilities.Of(card);
+                HasShield = Ability == CardAbility.Shield;
+                Ready = Ability == CardAbility.Charge;
+            }
+        }
+        public sealed class AttackOutcome
+        {
+            public string AttackerName, TargetName;
+            public bool ToHero;
+            public int DamageToTarget, DamageToAttacker;
+            public bool TargetShieldBroken, AttackerShieldBroken;
+            public int AttackerHealed, DefenderHealed;
+            public int VenomToTarget, VenomToAttacker;
+            public bool TargetDied, AttackerDied;
         }
         public sealed class Player
         {
@@ -46,6 +66,7 @@ namespace CardGame.Core
         public bool IsOver { get; private set; }
         public int Winner { get; private set; } = -1;
         public string Status { get; private set; }
+        public AttackOutcome LastAttack { get; private set; }
         public Player GetPlayer(int index) => players[index];
         public static int AttackOf(CardData card) => card.attackPower;
         public static int HealthOf(CardData card) => card.health;
@@ -117,26 +138,130 @@ namespace CardGame.Core
             players[CurrentPlayer].Mana--;extraDrawUsed=true;Draw(CurrentPlayer);return true;
         }
         public bool CanExtraDraw => CanAct&&!extraDrawUsed&&players[CurrentPlayer].Mana>0;
+        public bool HasTaunt(int playerIndex)
+        {
+            if (playerIndex < 0 || playerIndex > 1) return false;
+            var units = players[playerIndex].Units;
+            for (int i = 0; i < units.Count; i++) if (units[i].Ability == CardAbility.Taunt) return true;
+            return false;
+        }
         public bool CanAttackHero(int attackerIndex)
         {
             var own=players[CurrentPlayer];
-            return CanAct&&attackerIndex>=0&&attackerIndex<own.Units.Count&&own.Units[attackerIndex].Ready;
+            return CanAct&&attackerIndex>=0&&attackerIndex<own.Units.Count&&own.Units[attackerIndex].Ready&&!HasTaunt(1-CurrentPlayer);
+        }
+        public bool CanAttackUnit(int attackerIndex, int targetIndex)
+        {
+            var own = players[CurrentPlayer]; var enemy = players[1 - CurrentPlayer];
+            if (!CanAct || attackerIndex < 0 || attackerIndex >= own.Units.Count || !own.Units[attackerIndex].Ready) return false;
+            if (targetIndex < 0 || targetIndex >= enemy.Units.Count) return false;
+            return !HasTaunt(1 - CurrentPlayer) || enemy.Units[targetIndex].Ability == CardAbility.Taunt;
         }
         public bool Attack(int attackerIndex,int targetIndex)
         {
             var own=players[CurrentPlayer];var enemy=players[1-CurrentPlayer];
             if(!CanAct||attackerIndex<0||attackerIndex>=own.Units.Count||!own.Units[attackerIndex].Ready||targetIndex< -1||targetIndex>=enemy.Units.Count)
                 return Reject("Hazır bir kart ve geçerli bir hedef seç.");
+            if (HasTaunt(1 - CurrentPlayer) && (targetIndex < 0 || enemy.Units[targetIndex].Ability != CardAbility.Taunt))
+                return Reject("Önce KALKAN (Koruma) özelliğine sahip rakip karta saldırmalısın.");
             var attacker=own.Units[attackerIndex];attacker.Ready=false;
-            if(targetIndex==-1){enemy.Health=Math.Max(0,enemy.Health-attacker.Attack);Status="Rakip kahramana "+attacker.Attack+" hasar.";}
+            var outcome = new AttackOutcome
+            {
+                AttackerName = CardAbilities.FormatCardName(attacker.Card.cardName),
+                ToHero = targetIndex == -1
+            };
+            if(targetIndex==-1)
+            {
+                enemy.Health=Math.Max(0,enemy.Health-attacker.Attack);
+                outcome.TargetName = "Rakip Kahraman";
+                outcome.DamageToTarget = attacker.Attack;
+                if (attacker.Ability == CardAbility.Lifesteal && own.Health > 0)
+                {
+                    int heal = Math.Max(1, attacker.Attack / 2);
+                    int before = own.Health;
+                    own.Health = Math.Min(MultiCardRules.HeroHealth, own.Health + heal);
+                    outcome.AttackerHealed = own.Health - before;
+                }
+                Status="Rakip kahramana "+attacker.Attack+" hasar.";
+            }
             else
             {
-                var target=enemy.Units[targetIndex];target.Health-=attacker.Attack;attacker.Health-=target.Attack;
-                if(target.Health<=0){enemy.Units.Remove(target);enemy.Discarded.Add(target.Card);}
-                if(attacker.Health<=0){own.Units.Remove(attacker);own.Discarded.Add(attacker.Card);}
-                Status="Kartlar aynı anda hasar verdi.";
+                var target=enemy.Units[targetIndex];
+                outcome.TargetName = CardAbilities.FormatCardName(target.Card.cardName);
+                int dmgToTarget = attacker.Attack;
+                int dmgToAttacker = target.Attack;
+
+                if (target.HasShield)
+                {
+                    target.HasShield = false;
+                    outcome.TargetShieldBroken = true;
+                    dmgToTarget = 0;
+                }
+                else if (attacker.Ability == CardAbility.Venom)
+                {
+                    outcome.VenomToTarget = 15;
+                    dmgToTarget += 15;
+                }
+
+                if (attacker.HasShield)
+                {
+                    attacker.HasShield = false;
+                    outcome.AttackerShieldBroken = true;
+                    dmgToAttacker = 0;
+                }
+                else if (target.Ability == CardAbility.Venom)
+                {
+                    outcome.VenomToAttacker = 15;
+                    dmgToAttacker += 15;
+                }
+
+                target.Health -= dmgToTarget;
+                attacker.Health -= dmgToAttacker;
+                outcome.DamageToTarget = dmgToTarget;
+                outcome.DamageToAttacker = dmgToAttacker;
+
+                if (attacker.Ability == CardAbility.Lifesteal && dmgToTarget > 0 && own.Health > 0)
+                {
+                    int heal = Math.Max(1, dmgToTarget / 2);
+                    int before = own.Health;
+                    own.Health = Math.Min(MultiCardRules.HeroHealth, own.Health + heal);
+                    outcome.AttackerHealed = own.Health - before;
+                }
+                if (target.Ability == CardAbility.Lifesteal && dmgToAttacker > 0 && enemy.Health > 0)
+                {
+                    int heal = Math.Max(1, dmgToAttacker / 2);
+                    int before = enemy.Health;
+                    enemy.Health = Math.Min(MultiCardRules.HeroHealth, enemy.Health + heal);
+                    outcome.DefenderHealed = enemy.Health - before;
+                }
+
+                if(target.Health<=0){enemy.Units.Remove(target);enemy.Discarded.Add(target.Card);outcome.TargetDied=true;}
+                if(attacker.Health<=0){own.Units.Remove(attacker);own.Discarded.Add(attacker.Card);outcome.AttackerDied=true;}
+                Status = outcome.TargetShieldBroken || outcome.AttackerShieldBroken ? "Bariyer hasarı soğurdu!" : "Kartlar aynı anda hasar verdi.";
             }
+            LastAttack = outcome;
             CheckWinner();return true;
+        }
+        public void GrantBonusMana(int amount)
+        {
+            if (IsOver || amount <= 0) return;
+            var p = players[CurrentPlayer];
+            p.MaxMana = Math.Min(MultiCardRules.MaximumMana, p.MaxMana + amount);
+            p.Mana = Math.Min(MultiCardRules.MaximumMana, p.Mana + amount);
+            Status = "Test: +" + amount + " mana eklendi.";
+        }
+        public void ForceDrawCard()
+        {
+            if (IsOver || PhysicalMode) return;
+            Draw(CurrentPlayer);
+        }
+        public void EmptyCurrentDeck()
+        {
+            if (IsOver) return;
+            var p = players[CurrentPlayer];
+            p.Deck.Clear();
+            p.RemainingPhysical.Clear();
+            Status = "Test: aktif oyuncunun destesi boşaltıldı.";
         }
         public bool EndTurn()
         {

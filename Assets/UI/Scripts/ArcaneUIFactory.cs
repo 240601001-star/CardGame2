@@ -1,4 +1,4 @@
-﻿using TMPro;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -26,7 +26,7 @@ namespace CardGame.UI
         {
             var go=new GameObject(name,typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             go.GetComponent<Canvas>().renderMode=RenderMode.ScreenSpaceOverlay;go.GetComponent<Canvas>().sortingOrder=order;
-            var scaler=go.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.matchWidthOrHeight=Screen.width/(float)Mathf.Max(1,Screen.height)>=16f/9f?1:0;go.AddComponent<ArcaneCanvasScale>();
+            var scaler=go.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=ArcaneMobile.Enabled?new Vector2(1280,720):new Vector2(1920,1080);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;go.AddComponent<ArcaneCanvasScale>();
             if(Object.FindAnyObjectByType<EventSystem>()==null)
             {
                 var events=new GameObject("UIEventSystem",typeof(EventSystem));
@@ -40,8 +40,22 @@ namespace CardGame.UI
         }
         public static Transform SafeContent(Transform parent)
         {
-            var go=new GameObject("AspectSafeContent",typeof(RectTransform),typeof(AspectRatioFitter));go.transform.SetParent(parent,false);
-            Rect(go.GetComponent<RectTransform>(),0,0,1,1);var fit=go.GetComponent<AspectRatioFitter>();fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;fit.aspectRatio=16f/9f;if(ArcaneMobile.Enabled){fit.enabled=false;go.AddComponent<ArcaneMobileSafeArea>();}return go.transform;
+            var go=new GameObject("AspectSafeContent",typeof(RectTransform),typeof(ArcaneResponsiveSafeArea));go.transform.SetParent(parent,false);
+            Rect(go.GetComponent<RectTransform>(),0,0,1,1);
+            go.GetComponent<ArcaneResponsiveSafeArea>().ApplyNow();
+            return go.transform;
+        }
+        public static RectTransform FullBackdrop(string name,Transform canvas,Color color)
+        {
+            var go=new GameObject(name,typeof(RectTransform),typeof(Image));
+            go.transform.SetParent(canvas,false);
+            go.transform.SetAsFirstSibling();
+            var rect=go.GetComponent<RectTransform>();
+            Rect(rect,0,0,1,1);
+            var img=go.GetComponent<Image>();
+            img.color=color;
+            img.raycastTarget=true;
+            return rect;
         }
         public static RectTransform Panel(string name,Transform parent,float x0,float y0,float x1,float y1,Color tint)
         {
@@ -57,7 +71,7 @@ namespace CardGame.UI
         public static TMP_Text Label(string name,Transform parent,string value,float x0,float y0,float x1,float y1,int size,Color color,TextAnchor align=TextAnchor.MiddleCenter)
         {
             var go=Clone(Theme.textPrefab,parent);go.name=name;Rect(go.GetComponent<RectTransform>(),x0,y0,x1,y1);
-            var text=go.GetComponent<TMP_Text>();text.text=value;text.font=size>=24?Theme.titleFont:Theme.bodyFont;text.fontSize=size*1.5f;text.color=color;text.alignment=Alignment(align);text.raycastTarget=false;text.enableAutoSizing=true;text.fontSizeMax=size*1.5f;text.fontSizeMin=size*.85f;text.overflowMode=TextOverflowModes.Ellipsis;return text;
+            var text=go.GetComponent<TMP_Text>();text.text=value;text.font=size>=24?Theme.titleFont:Theme.bodyFont;text.fontSize=size*1.5f;text.color=color;text.alignment=Alignment(align);text.raycastTarget=false;text.enableAutoSizing=true;text.fontSizeMax=size*1.5f;text.fontSizeMin=Mathf.Max(8f,size*.55f);text.overflowMode=TextOverflowModes.Ellipsis;return text;
         }
         public static TextAlignmentOptions Alignment(TextAnchor anchor)
         {
@@ -72,8 +86,8 @@ namespace CardGame.UI
         {
             var text=button.GetComponentInChildren<TMP_Text>(true);if(text==null)return;
             text.font=Theme.bodyFont;text.fontStyle=FontStyles.Normal;text.enableAutoSizing=true;
-            text.fontSize=26;text.fontSizeMax=26;text.fontSizeMin=16;
-            text.margin=new Vector4(10,3,10,3);text.alignment=TextAlignmentOptions.Center;
+            text.fontSize=24;text.fontSizeMax=24;text.fontSizeMin=10;
+            text.margin=new Vector4(6,2,6,2);text.alignment=TextAlignmentOptions.Center;text.overflowMode=TextOverflowModes.Ellipsis;
         }
         public static GameObject Module(GameObject prefab,string name,Transform parent,float x0,float y0,float x1,float y1)
         {var go=Clone(prefab,parent);go.name=name;Rect(go.GetComponent<RectTransform>(),x0,y0,x1,y1);return go;}

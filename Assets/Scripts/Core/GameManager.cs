@@ -71,6 +71,11 @@ namespace CardGame.Core
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
             DontDestroyOnLoad(gameObject);
+            if (ArcaneTestMode.Enabled && ArcaneTestMode.DuelRandom50Decks && CardDatabaseManager.Instance != null)
+            {
+                RandomizeDecksFromCatalog(Environment.TickCount);
+                return;
+            }
             InitGame();
         }
         private void OnEnable() { BindCamera(); }
@@ -125,11 +130,13 @@ namespace CardGame.Core
             ConfigurationError = ValidateDecks();
             CurrentTurnPlayer = 0;
             // A restart also requires newly analyzed empty frames; a card held over restart cannot play.
-            AwaitingCardRemoval = true;
+            AwaitingCardRemoval = !ArcaneTestMode.Enabled;
             _clearStart = _lastClearFrame = -1;
             _visibleID = -1;
             State = string.IsNullOrEmpty(ConfigurationError) ? DuelState.WaitingForPlayer1Card : DuelState.GameOver;
-            StatusMessage = string.IsNullOrEmpty(ConfigurationError) ? "Yeni maç: önce kamera alanını boşaltın." : ConfigurationError;
+            StatusMessage = string.IsNullOrEmpty(ConfigurationError)
+                ? (ArcaneTestMode.Enabled ? "Test Modu: Oyuncu 1 kartını ekrandan seçin." : "Yeni maç: önce kamera alanını boşaltın.")
+                : ConfigurationError;
             OnHealthChanged?.Invoke(0, 0);
             OnTurnSwapped?.Invoke(0);
             OnDuelChanged?.Invoke();
@@ -155,6 +162,49 @@ namespace CardGame.Core
             ResetCandidate();
         }
         public void RestartGame() { InitGame(); }
+        public IReadOnlyList<int> GetDeck(int player) => player == 0 ? player1Deck : player == 1 ? player2Deck : Array.Empty<int>();
+        public void ConfigureDecks(int[] p1, int[] p2)
+        {
+            if (p1 == null || p2 == null) return;
+            player1Deck = (int[])p1.Clone();
+            player2Deck = (int[])p2.Clone();
+            InitGame();
+        }
+        public void RandomizeDecksFromCatalog(int seed)
+        {
+            var db = CardDatabaseManager.Instance;
+            if (db == null) { InitGame(); return; }
+            var pool = new List<int>();
+            foreach (var c in db.GetAllCards()) if (c != null && c.cardID >= 0 && c.cardID <= 49) pool.Add(c.cardID);
+            if (pool.Count < 10) { InitGame(); return; }
+            var rng = new System.Random(seed);
+            for (int i = pool.Count - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                int tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+            }
+            var d1 = new int[5]; var d2 = new int[5];
+            for (int i = 0; i < 5; i++) { d1[i] = pool[i]; d2[i] = pool[i + 5]; }
+            ConfigureDecks(d1, d2);
+        }
+        public bool PlayCardDirect(int cardId)
+        {
+            if (!IsGameActive || !IsScanningState) return false;
+            if (cardId < 0 || cardId > 49 || HasUsedCard(cardId) || !OwnsCard(CurrentTurnPlayer, cardId)) return false;
+            CardData card = CardDatabaseManager.Instance?.GetCardByID(cardId);
+            if (card == null) return false;
+            _selected[CurrentTurnPlayer] = card;
+            _cardHP[CurrentTurnPlayer] = card.health;
+            _usedThisMatch.Add(card.cardID);
+            State = CurrentTurnPlayer == 0 ? DuelState.WaitingForPlayer1Tactic : DuelState.WaitingForPlayer2Tactic;
+            AwaitingCardRemoval = !ArcaneTestMode.Enabled;
+            _clearStart = _lastClearFrame = -1;
+            ResetCandidate();
+            StatusMessage = ArcaneTestMode.Enabled ? "Kart seçildi. Gizli taktiğinizi seçin." : "Kart seçildi. Gizli taktiğinizi seçin, ardından kartı kaldırın.";
+            OnCardPlayed?.Invoke(card, CurrentTurnPlayer);
+            OnDuelChanged?.Invoke();
+            return true;
+        }
         public bool HasUsedCard(int id) => _usedThisMatch.Contains(id);
         public bool OwnsCard(int player, int id) => player >= 0 && player < 2 && Array.IndexOf(player == 0 ? player1Deck : player2Deck, id) >= 0;
         public int GetPlayerHP(int player) => player >= 0 && player < 2 ? _cardHP[player] : 0;
@@ -170,16 +220,17 @@ namespace CardGame.Core
             if (!CanChooseTactic || !BattleResolver.IsValid(tactic)) return false;
             _tactics[CurrentTurnPlayer] = tactic;
             ResetCandidate();
+            if (ArcaneTestMode.Enabled) AwaitingCardRemoval = false;
             if (CurrentTurnPlayer == 0)
             {
                 CurrentTurnPlayer = 1;
                 State = DuelState.WaitingForPlayer2Card;
-                StatusMessage = AwaitingCardRemoval ? "Oyuncu 1 kartını kameradan kaldırın." : "Oyuncu 2: kartınızı taratın.";
+                StatusMessage = AwaitingCardRemoval ? "Oyuncu 1 kartını kameradan kaldırın." : "Oyuncu 2: kartınızı seçin.";
                 OnTurnSwapped?.Invoke(1);
             }
             else
             {
-                StatusMessage = "Seçimler kilitlendi. Oyuncu 2 kartını kameradan kaldırın.";
+                StatusMessage = AwaitingCardRemoval ? "Seçimler kilitlendi. Oyuncu 2 kartını kameradan kaldırın." : "Seçimler kilitlendi. Düello başlıyor.";
                 if (!AwaitingCardRemoval) BeginBattle();
             }
             OnDuelChanged?.Invoke();
@@ -191,9 +242,9 @@ namespace CardGame.Core
             ClearRound();
             CurrentTurnPlayer = 0;
             State = DuelState.WaitingForPlayer1Card;
-            AwaitingCardRemoval = true;
+            AwaitingCardRemoval = !ArcaneTestMode.Enabled;
             _clearStart = _lastClearFrame = -1;
-            StatusMessage = "Yeni raund: önce kamera alanını boşaltın.";
+            StatusMessage = ArcaneTestMode.Enabled ? "Yeni raund: Oyuncu 1 kartını seçin." : "Yeni raund: önce kamera alanını boşaltın.";
             OnTurnSwapped?.Invoke(0);
             OnDuelChanged?.Invoke();
             return true;
@@ -286,7 +337,8 @@ namespace CardGame.Core
             CardsRevealed = true;
             State = DuelState.ResolvingBattle;
             LastBattle = BattleResolver.Resolve(_selected[0].health, _selected[0].attackPower, _tactics[0].Value,
-                _selected[1].health, _selected[1].attackPower, _tactics[1].Value);
+                _selected[1].health, _selected[1].attackPower, _tactics[1].Value,
+                CardAbilities.Of(_selected[0]), CardAbilities.Of(_selected[1]));
             StatusMessage = "Kartlar ve taktikler açıldı. Düello başladı.";
             OnHealthChanged?.Invoke(_cardHP[0], _cardHP[1]);
             OnDuelChanged?.Invoke();

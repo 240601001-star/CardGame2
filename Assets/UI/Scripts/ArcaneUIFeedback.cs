@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -65,6 +65,73 @@ namespace CardGame.UI
             StartCoroutine(Travel(image,rect,Layer.InverseTransformPoint(to),target));
         }
         public void Played(Vector3 world){ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Card);if(ArcaneFeedbackPreferences.Floating)Popup("KART OYNANDI",world,ArcaneUIFactory.Gold);}
+        public void Heal(int amount, Vector3 world, string actor = null)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || amount <= 0) return;
+            if (ArcaneFeedbackPreferences.Floating)
+                Popup("+" + amount + (string.IsNullOrEmpty(actor) ? " CAN" : "\n" + actor), world, new Color(0.32f, 0.92f, 0.52f));
+            if (ArcaneFeedbackPreferences.Motion) StartCoroutine(RingBurst(world, new Color(0.30f, 0.92f, 0.52f, 0.75f), 64f, 0.32f));
+        }
+        public void ShieldBreak(Vector3 world)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled) return;
+            ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Impact);
+            if (ArcaneFeedbackPreferences.Floating) Popup("BARİYER KIRILDI", world, new Color(0.35f, 0.88f, 1f));
+            if (ArcaneFeedbackPreferences.Motion) StartCoroutine(RingBurst(world, new Color(0.35f, 0.90f, 1f, 0.85f), 92f, 0.28f));
+        }
+        public void Venom(int amount, Vector3 world)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || amount <= 0) return;
+            if (ArcaneFeedbackPreferences.Floating) Popup("+" + amount + " ZEHİR", world, new Color(0.74f, 0.42f, 0.95f));
+            if (ArcaneFeedbackPreferences.Motion) StartCoroutine(RingBurst(world, new Color(0.68f, 0.32f, 0.92f, 0.8f), 74f, 0.30f));
+        }
+        public void DeathBurst(Vector3 world)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || !ArcaneFeedbackPreferences.Motion) return;
+            StartCoroutine(RingBurst(world, new Color(0.95f, 0.72f, 0.32f, 0.85f), 110f, 0.35f));
+        }
+        public void AbilityTrigger(string text, Vector3 world, Color color)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || string.IsNullOrEmpty(text)) return;
+            if (ArcaneFeedbackPreferences.Floating) Popup(text, world, color);
+        }
+        public void CardPop(RectTransform target)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || target == null || !ArcaneFeedbackPreferences.Motion) return;
+            StartCoroutine(PopRoutine(target));
+        }
+        private IEnumerator PopRoutine(RectTransform target)
+        {
+            Vector3 orig = Vector3.one;
+            for (float t = 0; t < 0.20f; t += Time.unscaledDeltaTime)
+            {
+                if (target == null) yield break;
+                float p = t / 0.20f;
+                target.localScale = orig * (1f + 0.12f * Mathf.Sin(p * Mathf.PI));
+                yield return null;
+            }
+            if (target != null) target.localScale = orig;
+        }
+        private IEnumerator RingBurst(Vector3 world, Color color, float maxSize, float duration)
+        {
+            var go = new GameObject("RingBurst", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(Layer, false);
+            var rect = go.GetComponent<RectTransform>();
+            rect.position = world;
+            rect.sizeDelta = new Vector2(18f, 18f);
+            var img = go.GetComponent<Image>();
+            img.raycastTarget = false;
+            img.color = color;
+            for (float t = 0; t < duration; t += Time.unscaledDeltaTime)
+            {
+                float p = t / duration;
+                float s = Mathf.Lerp(18f, maxSize, Mathf.SmoothStep(0f, 1f, p));
+                rect.sizeDelta = new Vector2(s, s);
+                img.color = new Color(color.r, color.g, color.b, color.a * (1f - p));
+                yield return null;
+            }
+            Destroy(go);
+        }
         public void Clear()
         {
             foreach(var shake in shaking)if(shake!=null)shake.Cancel();shaking.Clear();

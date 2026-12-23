@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -72,8 +72,15 @@ namespace CardGame.UI
             if(feedbackRound==_game.CurrentRound&&_game.ExchangeNumber>feedbackExchange)
             {
                 Vector3 a=ArcaneUIFeedback.Center(left.artwork.transform),b=ArcaneUIFeedback.Center(right.artwork.transform);
-                if(previousHP[0]>hp1){feedback.Strike(b,a,left.artwork.rectTransform);feedback.Damage(previousHP[0]-hp1,a);}
-                if(previousHP[1]>hp2){feedback.Strike(a,b,right.artwork.rectTransform);feedback.Damage(previousHP[1]-hp2,b);}
+                var step = (_game.LastBattle != null && _game.ExchangeNumber - 1 < _game.LastBattle.Steps.Count)
+                    ? _game.LastBattle.Steps[_game.ExchangeNumber - 1]
+                    : new BattleStep(hp1, hp2);
+                if(previousHP[0]>hp1 || step.Player1ShieldBroke){feedback.Strike(b,a,left.artwork.rectTransform); if(step.Player1ShieldBroke) feedback.ShieldBreak(a); else feedback.Damage(previousHP[0]-hp1,a);}
+                if(previousHP[1]>hp2 || step.Player2ShieldBroke){feedback.Strike(a,b,right.artwork.rectTransform); if(step.Player2ShieldBroke) feedback.ShieldBreak(b); else feedback.Damage(previousHP[1]-hp2,b);}
+                if(step.Player1Venom > 0) feedback.Venom(step.Player1Venom, b);
+                if(step.Player2Venom > 0) feedback.Venom(step.Player2Venom, a);
+                if(step.Player1Healed > 0) feedback.Heal(step.Player1Healed, a);
+                if(step.Player2Healed > 0) feedback.Heal(step.Player2Healed, b);
             }
             feedbackRound=_game.CurrentRound;feedbackExchange=_game.ExchangeNumber;previousHP[0]=hp1;previousHP[1]=hp2;
         }
@@ -129,7 +136,7 @@ namespace CardGame.UI
             if(guidanceButton!=null||cardIconImage==null)return;
             var card=cardIconImage.GetComponentInParent<ArcaneCardView>();if(card==null)return;
             var root=card.transform.parent;
-            guidanceButton=ArcaneMainMenu.Action("DuelGuidanceButton",root,ArcaneGuidance.ButtonLabel,.40f,.005f,.60f,.045f,()=>{ArcaneGuidance.SetVisible(!ArcaneGuidance.Visible);Refresh();ApplyGuidance();});
+            guidanceButton=ArcaneMainMenu.Action("DuelGuidanceButton",root,ArcaneGuidance.ButtonLabel,.66f,.02f,.82f,.08f,()=>{ArcaneGuidance.SetVisible(!ArcaneGuidance.Visible);Refresh();ApplyGuidance();});
             cameraToggle=ArcaneMainMenu.Action("DuelCameraButton",root,"KAMERA",.42f,.70f,.58f,.76f,()=>{previewOpen=!previewOpen;Refresh();ApplyGuidance();});
             quietHints= root.GetComponentsInChildren<TMP_Text>(true).Where(t=>t.name=="TacticHelp"||t.name=="HiddenHelp").ToArray();
         }
@@ -142,6 +149,15 @@ namespace CardGame.UI
             bool scanning=_game.State==DuelState.WaitingForPlayer1Card||_game.State==DuelState.WaitingForPlayer2Card;
             bool tactics=_game.State==DuelState.WaitingForPlayer1Tactic||_game.State==DuelState.WaitingForPlayer2Tactic;
             var camera=FindCamera();bool unavailable=camera==null||!camera.IsCameraRunning;
+            if(ArcaneTestMode.Enabled)
+            {
+                cameraToggle.gameObject.SetActive(false);
+                if(scannerPanel!=null)scannerPanel.SetActive(false);
+                if(tacticGuidePanel!=null)tacticGuidePanel.SetActive(tactics&&help);
+                if(scanStatusText!=null)scanStatusText.transform.parent.gameObject.SetActive(false);
+                foreach(var text in quietHints)text.gameObject.SetActive(help);
+                return;
+            }
             cameraToggle.gameObject.SetActive(scanning&&!_game.AwaitingCardRemoval&&!help);
             cameraToggle.GetComponentInChildren<TMP_Text>().text=unavailable?"KAMERA · !":previewOpen?"KAMERAYI GİZLE":"KAMERA";
             if(scannerPanel!=null)scannerPanel.SetActive((scanning&&_game.AwaitingCardRemoval)||((scanning||tactics)&&(help||previewOpen)));
@@ -167,7 +183,7 @@ namespace CardGame.UI
             ShowCard(0, cardIconImage, cardNameText, cardStatsText, player1TacticText, player1HealthBar, player1HealthText);
             ShowCard(1, player2CardImage, player2CardNameText, player2CardStatsText, player2TacticText, player2HealthBar, player2HealthText);
             Set(player1ScoreText,_game.Score.Player1.ToString());Set(player2ScoreText,_game.Score.Player2.ToString());
-            bool scanning=_game.State==DuelState.WaitingForPlayer1Card||_game.State==DuelState.WaitingForPlayer2Card;
+            bool scanning=!ArcaneTestMode.Enabled&&(_game.State==DuelState.WaitingForPlayer1Card||_game.State==DuelState.WaitingForPlayer2Card);
             bool tactics=_game.State==DuelState.WaitingForPlayer1Tactic||_game.State==DuelState.WaitingForPlayer2Tactic;
             bool privacy=scanning&&_game.AwaitingCardRemoval;
             Set(scannerCaption,tactics?"TAKTİĞİNİ SEÇ":privacy?"OYUNCU DEĞİŞİMİ":"KARTI TARA");
@@ -202,8 +218,9 @@ namespace CardGame.UI
         {
             CardData card = _game.GetVisibleCard(player);
             bool reveal = _game.CardsRevealed;
-            Set(nameText, card != null ? card.cardName : "KART GİZLİ / BEKLENİYOR");
-            Set(stats, card != null ? $"ATK {card.attackPower}   •   HP {card.health}" : "Seçimler tamamlanınca açıklanır");
+            Set(nameText, card != null ? CardAbilities.FormatCardName(card.cardName) : "KART GİZLİ / BEKLENİYOR");
+            string abilityTag = card != null ? CardAbilities.Label(CardAbilities.Of(card)) : "";
+            Set(stats, card != null ? $"ATK {card.attackPower}   •   HP {card.health}" + (string.IsNullOrEmpty(abilityTag) ? "" : $"   •   {abilityTag}") : "Seçimler tamamlanınca açıklanır");
             if (image != null) { image.sprite = card != null ? card.cardIcon : null; image.enabled = image.sprite != null; }
             Set(tacticText, reveal ? TacticLabel(_game.GetRevealedTactic(player).Value) : "TAKTİK GİZLİ");
             if (bar != null)
@@ -217,8 +234,12 @@ namespace CardGame.UI
         private string DeckSummary(int player)
         {
             string text = $"OYUNCU {player + 1} • DESTE\n";
-            for (int id = 0; id < 10; id++)
-                if (_game.OwnsCard(player, id)) text += $"{id}{(_game.HasUsedCard(id) ? " ×" : "")}   ";
+            var deck = _game.GetDeck(player);
+            for (int i = 0; i < deck.Count; i++)
+            {
+                int id = deck[i];
+                text += $"{id}{(_game.HasUsedCard(id) ? " ×" : "")}   ";
+            }
             return text;
         }
         public static string TacticLabel(Tactic tactic) => tactic == Tactic.Attack ? "SALDIRI" : tactic == Tactic.Defense ? "SAVUNMA" : "ODAK";

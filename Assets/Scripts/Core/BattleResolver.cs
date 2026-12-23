@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace CardGame.Core
@@ -14,7 +14,28 @@ namespace CardGame.Core
     public readonly struct BattleStep
     {
         public readonly int Player1HP, Player2HP;
-        public BattleStep(int hp1, int hp2) { Player1HP = hp1; Player2HP = hp2; }
+        public readonly int Player1Dealt, Player2Dealt;
+        public readonly int Player1Healed, Player2Healed;
+        public readonly bool Player1ShieldBroke, Player2ShieldBroke;
+        public readonly int Player1Venom, Player2Venom;
+
+        public BattleStep(int hp1, int hp2)
+            : this(hp1, hp2, 0, 0, 0, 0, false, false, 0, 0) { }
+
+        public BattleStep(int hp1, int hp2, int dealt1, int dealt2, int healed1, int healed2,
+            bool shieldBroke1, bool shieldBroke2, int venom1, int venom2)
+        {
+            Player1HP = hp1;
+            Player2HP = hp2;
+            Player1Dealt = dealt1;
+            Player2Dealt = dealt2;
+            Player1Healed = healed1;
+            Player2Healed = healed2;
+            Player1ShieldBroke = shieldBroke1;
+            Player2ShieldBroke = shieldBroke2;
+            Player1Venom = venom1;
+            Player2Venom = venom2;
+        }
     }
 
     public sealed class BattleResult
@@ -51,21 +72,77 @@ namespace CardGame.Core
         }
         public static BattleResult Resolve(int hp1, int atk1, Tactic tactic1, int hp2, int atk2, Tactic tactic2)
         {
+            return Resolve(hp1, atk1, tactic1, hp2, atk2, tactic2, CardAbility.None, CardAbility.None);
+        }
+
+        public static BattleResult Resolve(int hp1, int atk1, Tactic tactic1, int hp2, int atk2, Tactic tactic2,
+            CardAbility ability1, CardAbility ability2)
+        {
             if (hp1 < 1 || hp2 < 1) throw new ArgumentOutOfRangeException(nameof(hp1));
-            int damage1 = Damage(atk1, tactic1, tactic2), damage2 = Damage(atk2, tactic2, tactic1);
+            int maxHp1 = hp1, maxHp2 = hp2;
+            int baseDamage1 = Damage(atk1, tactic1, tactic2), baseDamage2 = Damage(atk2, tactic2, tactic1);
+            bool shield1 = ability1 == CardAbility.Shield;
+            bool shield2 = ability2 == CardAbility.Shield;
             var steps = new List<BattleStep>();
             for (int exchange = 0; exchange < MaxExchanges; exchange++)
             {
+                int dmg1 = baseDamage1;
+                int dmg2 = baseDamage2;
+                if (exchange == 0 && ability1 == CardAbility.Charge) dmg1 = Math.Max(1, dmg1 * 110 / 100);
+                if (exchange == 0 && ability2 == CardAbility.Charge) dmg2 = Math.Max(1, dmg2 * 110 / 100);
+                if (ability2 == CardAbility.Taunt) dmg1 = Math.Max(1, dmg1 * 85 / 100);
+                if (ability1 == CardAbility.Taunt) dmg2 = Math.Max(1, dmg2 * 85 / 100);
+
+                bool broke1 = false, broke2 = false;
+                int dealt1 = 0, dealt2 = 0, venom1 = 0, venom2 = 0;
+
+                if (shield2)
+                {
+                    shield2 = false;
+                    broke2 = true;
+                }
+                else
+                {
+                    dealt1 = dmg1;
+                    if (ability1 == CardAbility.Venom) { venom1 = 10; dealt1 += venom1; }
+                }
+
+                if (shield1)
+                {
+                    shield1 = false;
+                    broke1 = true;
+                }
+                else
+                {
+                    dealt2 = dmg2;
+                    if (ability2 == CardAbility.Venom) { venom2 = 10; dealt2 += venom2; }
+                }
+
                 // Both attacks use the state at the START of the exchange, even if one is lethal.
-                hp1 = Math.Max(0, hp1 - damage2);
-                hp2 = Math.Max(0, hp2 - damage1);
-                steps.Add(new BattleStep(hp1, hp2));
+                hp1 = Math.Max(0, hp1 - dealt2);
+                hp2 = Math.Max(0, hp2 - dealt1);
+
+                int healed1 = 0, healed2 = 0;
+                if (hp1 > 0 && ability1 == CardAbility.Lifesteal && dealt1 > 0)
+                {
+                    int before = hp1;
+                    hp1 = Math.Min(maxHp1, hp1 + Math.Max(1, dealt1 * 30 / 100));
+                    healed1 = hp1 - before;
+                }
+                if (hp2 > 0 && ability2 == CardAbility.Lifesteal && dealt2 > 0)
+                {
+                    int before = hp2;
+                    hp2 = Math.Min(maxHp2, hp2 + Math.Max(1, dealt2 * 30 / 100));
+                    healed2 = hp2 - before;
+                }
+
+                steps.Add(new BattleStep(hp1, hp2, dealt1, dealt2, healed1, healed2, broke1, broke2, venom1, venom2));
                 if (hp1 == 0 || hp2 == 0)
                     return new BattleResult(hp1 == 0 && hp2 == 0 ? -1 : hp2 == 0 ? 0 : 1,
-                        damage1, damage2, false, steps);
+                        baseDamage1, baseDamage2, false, steps);
             }
             // Abnormal data cannot hang the game; a safety-limited battle awards no point.
-            return new BattleResult(-1, damage1, damage2, true, steps);
+            return new BattleResult(-1, baseDamage1, baseDamage2, true, steps);
         }
     }
 

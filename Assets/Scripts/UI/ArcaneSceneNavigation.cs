@@ -21,11 +21,12 @@ namespace CardGame.UI
         {
             if(scene.name!=ArcaneMainMenu.DuelSceneName)return;
             var go=new GameObject("SceneNavigation");go.AddComponent<ArcaneSceneNavigation>();
+            go.AddComponent<ArcaneDuelTestUI>();
         }
         private void Awake()
         {
             var canvas=ArcaneMainMenu.CreateCanvas("NavigationCanvas",50);canvas.SetParent(transform,false);canvas=ArcaneUIFactory.SafeContent(canvas);
-            var menuButton=ArcaneMainMenu.Action("MainMenuButton",canvas,"ANA MENÜ",.86f,.003f,.985f,.052f,()=>confirmation.SetActive(true));
+            var menuButton=ArcaneMainMenu.Action("MainMenuButton",canvas,"ANA MENÜ",.84f,.02f,.98f,.08f,()=>confirmation.SetActive(true));
             var menuLabel=menuButton.GetComponentInChildren<TMPro.TMP_Text>();menuLabel.fontSizeMax=22;menuLabel.fontSizeMin=16;
             confirmation=ArcaneMainMenu.Box("LeaveMatchConfirmation",canvas,0,0,1,1,new Color(0,0,0,.86f)).gameObject;
             confirmation.GetComponent<UnityEngine.UI.Image>().raycastTarget=true;

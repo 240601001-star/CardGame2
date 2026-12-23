@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -84,8 +84,29 @@ namespace CardGame.Core
         {
             started = true;
             if (displayImage != null) _displayScale = displayImage.rectTransform.localScale;
+            if (!VisualExperimentOnly)
+            {
+                requestedDeviceName = ArcaneCameraPreferences.PreferredDevice;
+                useVisualRecognition = ArcaneCameraPreferences.UseVisualRecognition;
+                allowArucoFallback = ArcaneCameraPreferences.AllowArucoFallback;
+            }
+            if (ArcaneTestMode.Enabled && !VisualExperimentOnly)
+            {
+                ValidationStatus = "Test Modu (Kamera kapalı)";
+                yield break;
+            }
             EnsureVisualMatcher();
             yield return RequestCamera();
+        }
+        public void ApplyPreferencesAndRestart()
+        {
+            requestedDeviceName = ArcaneCameraPreferences.PreferredDevice;
+            useVisualRecognition = ArcaneCameraPreferences.UseVisualRecognition;
+            allowArucoFallback = ArcaneCameraPreferences.AllowArucoFallback;
+            ReleaseMobileCamera();
+            if (ArcaneTestMode.Enabled && !VisualExperimentOnly) { ValidationStatus = "Test Modu (Kamera kapalı)"; return; }
+            EnsureVisualMatcher();
+            RetryCamera();
         }
 
         private void EnsureVisualMatcher()
@@ -102,6 +123,7 @@ namespace CardGame.Core
 
         private System.Collections.IEnumerator RequestCamera()
         {
+            if (ArcaneTestMode.Enabled && !VisualExperimentOnly) { ValidationStatus = "Test Modu (Kamera kapalı)"; yield break; }
             if (permissionBusy || paused) yield break;
             permissionBusy = true; _waitingForPermission = true; LastError = "";
 #if UNITY_ANDROID && !UNITY_EDITOR
