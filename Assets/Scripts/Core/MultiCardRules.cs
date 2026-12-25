@@ -6,7 +6,7 @@ namespace CardGame.Core
     /// <summary>Mode-specific costs and rules; printed CardData HP/ATK stay authoritative.</summary>
     public static class MultiCardRules
     {
-        public const int HeroHealth=600;
+        public const int HeroHealth=300;
         public const int StartingMana=4;
         public const int SecondStartingMana=5;
         public const int MaximumMana=10;

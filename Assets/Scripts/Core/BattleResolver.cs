@@ -56,6 +56,8 @@ namespace CardGame.Core
     public static class BattleResolver
     {
         public const int MaxExchanges = 1024;
+        /// <summary>Damage bonus for the player whose tactic beats the other one.</summary>
+        public const int TacticBonusPercent = 50;
         public static bool IsValid(Tactic tactic) => tactic >= Tactic.Attack && tactic <= Tactic.Focus;
         public static bool Beats(Tactic own, Tactic other)
         {
@@ -67,7 +69,7 @@ namespace CardGame.Core
         public static int Damage(int attack, Tactic own, Tactic other)
         {
             if (attack < 0) throw new ArgumentOutOfRangeException(nameof(attack));
-            long damage = Beats(own, other) ? (long)attack * 120 / 100 : attack;
+            long damage = Beats(own, other) ? (long)attack * (100 + TacticBonusPercent) / 100 : attack;
             return (int)Math.Min(int.MaxValue, Math.Max(1, damage));
         }
         public static BattleResult Resolve(int hp1, int atk1, Tactic tactic1, int hp2, int atk2, Tactic tactic2)
@@ -81,6 +83,7 @@ namespace CardGame.Core
             if (hp1 < 1 || hp2 < 1) throw new ArgumentOutOfRangeException(nameof(hp1));
             int maxHp1 = hp1, maxHp2 = hp2;
             int baseDamage1 = Damage(atk1, tactic1, tactic2), baseDamage2 = Damage(atk2, tactic2, tactic1);
+            bool first1 = Beats(tactic1, tactic2), first2 = Beats(tactic2, tactic1);
             bool shield1 = ability1 == CardAbility.Shield;
             bool shield2 = ability2 == CardAbility.Shield;
             var steps = new List<BattleStep>();
@@ -118,7 +121,10 @@ namespace CardGame.Core
                     if (ability2 == CardAbility.Venom) { venom2 = 10; dealt2 += venom2; }
                 }
 
-                // Both attacks use the state at the START of the exchange, even if one is lethal.
+                // The winning tactic strikes first in the OPENING exchange: a lethal first strike is never answered.
+                // Every other exchange is simultaneous and uses the state at its start.
+                if (exchange == 0 && first1 && dealt1 >= hp2) { dealt2 = venom2 = 0; broke1 = false; }
+                else if (exchange == 0 && first2 && dealt2 >= hp1) { dealt1 = venom1 = 0; broke2 = false; }
                 hp1 = Math.Max(0, hp1 - dealt2);
                 hp2 = Math.Max(0, hp2 - dealt1);
 
@@ -138,7 +144,8 @@ namespace CardGame.Core
 
                 steps.Add(new BattleStep(hp1, hp2, dealt1, dealt2, healed1, healed2, broke1, broke2, venom1, venom2));
                 if (hp1 == 0 || hp2 == 0)
-                    return new BattleResult(hp1 == 0 && hp2 == 0 ? -1 : hp2 == 0 ? 0 : 1,
+                    // A double knock-out goes to the better tactic; equal tactics stay a draw.
+                    return new BattleResult(hp1 == 0 && hp2 == 0 ? (first1 ? 0 : first2 ? 1 : -1) : hp2 == 0 ? 0 : 1,
                         baseDamage1, baseDamage2, false, steps);
             }
             // Abnormal data cannot hang the game; a safety-limited battle awards no point.

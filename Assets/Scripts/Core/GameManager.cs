@@ -15,6 +15,8 @@ namespace CardGame.Core
         public static GameManager Instance { get; private set; }
         [Header("References")]
         [SerializeField] private WebCamArucoManager arucoManager;
+        [Tooltip("Physical play: any of the 50 cards may be shown, once per match. Test mode always uses the fixed decks below.")]
+        [SerializeField] private bool openDecks = true;
         [Header("Deck ownership — exactly five unique IDs each")]
         [SerializeField] private int[] player1Deck = { 0, 2, 4, 7, 8 };
         [SerializeField] private int[] player2Deck = { 1, 3, 5, 6, 9 };
@@ -50,11 +52,16 @@ namespace CardGame.Core
         public string ConfigurationError { get; private set; }
         public bool CanChooseTactic => (State == DuelState.WaitingForPlayer1Tactic || State == DuelState.WaitingForPlayer2Tactic)
             && !_tactics[CurrentTurnPlayer].HasValue;
+        /// <summary>Players pick any five physical cards themselves; no ownership or screen-half checks.</summary>
+        public bool OpenDecks => openDecks && !ArcaneTestMode.Enabled;
+        /// <summary>A misread card can be taken back until its tactic is locked.</summary>
+        public bool CanCancelCard => CanChooseTactic;
         public bool CanContinueRound => State == DuelState.RoundResult && !Score.IsOver;
         public int ExchangeNumber { get; private set; }
         public int ExchangeCount => LastBattle?.Steps.Count ?? 0;
 
         private readonly HashSet<int> _usedThisMatch = new HashSet<int>();
+        private readonly List<int>[] _played = { new List<int>(), new List<int>() };
         private readonly CardData[] _selected = new CardData[2];
         private readonly Tactic?[] _tactics = new Tactic?[2];
         private readonly int[] _cardHP = new int[2];
@@ -126,6 +133,7 @@ namespace CardGame.Core
             _battleRoutine = null;
             Score = new MatchScore();
             _usedThisMatch.Clear();
+            _played[0].Clear(); _played[1].Clear();
             ClearRound();
             ConfigurationError = ValidateDecks();
             CurrentTurnPlayer = 0;
@@ -143,6 +151,7 @@ namespace CardGame.Core
         }
         private string ValidateDecks()
         {
+            if (OpenDecks) return "";
             if (player1Deck == null || player2Deck == null || player1Deck.Length != 5 || player2Deck.Length != 5)
                 return "Her oyuncunun destesinde tam beş kart olmalı.";
             var all = new HashSet<int>();
@@ -206,7 +215,24 @@ namespace CardGame.Core
             return true;
         }
         public bool HasUsedCard(int id) => _usedThisMatch.Contains(id);
-        public bool OwnsCard(int player, int id) => player >= 0 && player < 2 && Array.IndexOf(player == 0 ? player1Deck : player2Deck, id) >= 0;
+        /// <summary>Cards already revealed to both players; never includes a pending secret selection.</summary>
+        public IReadOnlyList<int> GetPlayedCards(int player) => player == 0 || player == 1 ? _played[player].AsReadOnly() : (IReadOnlyList<int>)Array.Empty<int>();
+        /// <summary>Takes back the current player's card (misread or wrong card) before a tactic is chosen.</summary>
+        public bool CancelSelectedCard()
+        {
+            if (!CanCancelCard || _selected[CurrentTurnPlayer] == null) return false;
+            _usedThisMatch.Remove(_selected[CurrentTurnPlayer].cardID);
+            _selected[CurrentTurnPlayer] = null;
+            _cardHP[CurrentTurnPlayer] = 0;
+            State = CurrentTurnPlayer == 0 ? DuelState.WaitingForPlayer1Card : DuelState.WaitingForPlayer2Card;
+            AwaitingCardRemoval = !ArcaneTestMode.Enabled;
+            _clearStart = _lastClearFrame = -1;
+            ResetCandidate();
+            StatusMessage = "Kart geri alındı. Kamerayı boşaltıp doğru kartı gösterin.";
+            OnDuelChanged?.Invoke();
+            return true;
+        }
+        public bool OwnsCard(int player, int id) => player >= 0 && player < 2 && (OpenDecks ? id >= 0 && id <= 49 : Array.IndexOf(player == 0 ? player1Deck : player2Deck, id) >= 0);
         public int GetPlayerHP(int player) => player >= 0 && player < 2 ? _cardHP[player] : 0;
         public CardData GetVisibleCard(int player)
         {
@@ -270,14 +296,14 @@ namespace CardGame.Core
             _clearStart = _lastClearFrame = -1;
             if (!IsGameActive || AwaitingCardRemoval || !IsScanningState) { ResetCandidate(); return; }
             int zone = position.y >= zoneSplitY ? 1 : 0;
-            if (id < 0 || id > 49 || HasUsedCard(id) || !OwnsCard(CurrentTurnPlayer, id) || (enforcePlayerZones && zone != CurrentTurnPlayer))
+            if (id < 0 || id > 49 || HasUsedCard(id) || !OwnsCard(CurrentTurnPlayer, id) || (enforcePlayerZones && !OpenDecks && zone != CurrentTurnPlayer))
             {
                 ResetCandidate();
                 StatusMessage = HasUsedCard(id) ? "Bu kart zaten kullanıldı." : !OwnsCard(CurrentTurnPlayer, id) ? "Bu kart diğer oyuncuya ait." : "Kartı aktif oyuncunun bölgesinde gösterin.";
                 return;
             }
             float now = Time.unscaledTime;
-            if (_candidateID != id || _candidateZone != zone || now - _lastSeen > EvidenceTimeout)
+            if (_candidateID != id || (!OpenDecks && _candidateZone != zone) || now - _lastSeen > EvidenceTimeout)
             {
                 _candidateID = id; _candidateZone = zone; _firstSeen = now;
             }
@@ -335,6 +361,7 @@ namespace CardGame.Core
         {
             if (State != DuelState.WaitingForPlayer2Tactic || !_tactics[0].HasValue || !_tactics[1].HasValue || AwaitingCardRemoval) return;
             CardsRevealed = true;
+            _played[0].Add(_selected[0].cardID); _played[1].Add(_selected[1].cardID);
             State = DuelState.ResolvingBattle;
             LastBattle = BattleResolver.Resolve(_selected[0].health, _selected[0].attackPower, _tactics[0].Value,
                 _selected[1].health, _selected[1].attackPower, _tactics[1].Value,

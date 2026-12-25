@@ -26,6 +26,7 @@ namespace CardGame.Core
                 HasShield = Ability == CardAbility.Shield;
                 Ready = Ability == CardAbility.Charge;
             }
+            internal Unit Copy() => new Unit(Card) { HasShield = HasShield, Health = Health, Ready = Ready };
         }
         public sealed class AttackOutcome
         {
@@ -39,6 +40,7 @@ namespace CardGame.Core
         }
         public sealed class Player
         {
+            public int MaxHealth => MultiCardRules.HeroHealth;
             public int Health { get; internal set; } = MultiCardRules.HeroHealth;
             public int Mana { get; internal set; }
             public int MaxMana { get; internal set; } = MultiCardRules.StartingMana-1;
@@ -49,14 +51,22 @@ namespace CardGame.Core
             internal readonly Dictionary<int,CardData> RemainingPhysical = new Dictionary<int,CardData>();
             internal readonly List<CardData> Discarded = new List<CardData>();
             internal bool Physical;
+            internal bool Hidden;
+            internal int HiddenHandCount;
+            /// <summary>Cards held by the player, whether the app knows them or not.</summary>
+            public int HandCount => Hidden?HiddenHandCount:Hand.Count;
             public IReadOnlyList<CardData> Discard => Discarded.AsReadOnly();
-            public int DeckCount => Physical?RemainingPhysical.Count:Deck.Count;
+            public int DeckCount => Hidden?Math.Max(0,RemainingPhysical.Count-HiddenHandCount):Physical?RemainingPhysical.Count:Deck.Count;
             public IReadOnlyList<Unit> Board => Units.AsReadOnly();
         }
         private readonly Player[] players = { new Player(), new Player() };
         private bool extraDrawUsed;
         public bool PhysicalMode { get; private set; }
+        /// <summary>Players keep their drawn cards secret; the app only counts them and learns a card when it is played.</summary>
+        public bool HiddenHands { get; private set; }
         public bool OpeningHands { get; private set; }
+        /// <summary>True when the current player had to take a card from the physical deck this turn (hidden-hand mode).</summary>
+        public bool LastTurnDraw { get; private set; }
         public int PendingDrawCount { get; private set; }
         public CardData LastPhysicalDraw { get; private set; }
         public bool LastDrawBurned { get; private set; }
@@ -87,7 +97,7 @@ namespace CardGame.Core
             BeginTurn();
         }
         private MultiCardMatch(){ }
-        public static MultiCardMatch CreatePhysical(IEnumerable<CardData> first,IEnumerable<CardData> second)
+        public static MultiCardMatch CreatePhysical(IEnumerable<CardData> first,IEnumerable<CardData> second,bool hiddenHands=false)
         {
             var match=new MultiCardMatch();var used=new HashSet<int>();var decks=new[]{first,second};
             for(int p=0;p<2;p++)
@@ -100,6 +110,12 @@ namespace CardGame.Core
                     if(card==null||card.cardID<0||card.cardID>49||!used.Add(card.cardID))throw new ArgumentException("Fiziksel kart ID'leri iki destede de tekil olmalı.");
                     match.players[p].RemainingPhysical.Add(card.cardID,card);
                 }
+            }
+            if(hiddenHands)
+            {
+                match.PhysicalMode=match.HiddenHands=true;
+                for(int p=0;p<2;p++){match.players[p].Hidden=true;match.players[p].HiddenHandCount=p==0?MultiCardRules.FirstOpeningCards:MultiCardRules.SecondOpeningCards;}
+                match.CurrentPlayer=0;match.BeginTurn(false);return match;
             }
             // Opening draws are physical. Player 2 gets a normal turn draw after the shared opening.
             match.PhysicalMode=true;match.OpeningHands=true;match.CurrentPlayer=0;match.PendingDrawCount=MultiCardRules.FirstOpeningCards;
@@ -126,18 +142,42 @@ namespace CardGame.Core
             var p=players[CurrentPlayer];
             return CanAct&&handIndex>=0&&handIndex<p.Hand.Count&&p.Units.Count<BoardLimit&&CostOf(p.Hand[handIndex])<=p.Mana;
         }
+        /// <summary>The card if the current player may still hold it (hidden-hand mode), otherwise null.</summary>
+        public CardData FindHiddenCard(int id)
+        {
+            var p=players[CurrentPlayer];
+            return HiddenHands&&p.HiddenHandCount>0&&p.RemainingPhysical.TryGetValue(id,out var card)?card:null;
+        }
+        public bool CanPlayHidden(int id)
+        {
+            var p=players[CurrentPlayer];var card=FindHiddenCard(id);
+            return CanAct&&card!=null&&p.Units.Count<BoardLimit&&CostOf(card)<=p.Mana;
+        }
+        public bool PlayHidden(int id)
+        {
+            if(!CanPlayHidden(id))return Reject("Yeterli mana veya boş masa yeri yok.");
+            var p=players[CurrentPlayer];var card=p.RemainingPhysical[id];
+            SaveUndo();p.RemainingPhysical.Remove(id);p.HiddenHandCount--;Summon(p,card);return true;
+        }
+        private void Summon(Player p,CardData card)
+        {
+            var unit=new Unit(card);p.Mana-=CostOf(card);p.Units.Add(unit);
+            Status=card.cardName+" masaya geldi. "+(unit.Ready?"HÜCUM: hemen saldırabilir.":"Sonraki tur saldırabilir.");
+        }
         public bool Play(int handIndex)
         {
             if(!CanPlay(handIndex))return Reject("Yeterli mana veya boş masa yeri yok.");
-            var p=players[CurrentPlayer];p.Hand.TryTake(handIndex,out var card);
-            p.Mana-=CostOf(card);p.Units.Add(new Unit(card));Status=card.cardName+" masaya geldi. Sonraki tur saldırabilir.";return true;
+            SaveUndo();var p=players[CurrentPlayer];p.Hand.TryTake(handIndex,out var card);
+            Summon(p,card);return true;
         }
         public bool ExtraDraw()
         {
-            if(!CanAct||extraDrawUsed||players[CurrentPlayer].Mana<1)return Reject("Ek çekim turda bir kez, 1 mana karşılığında kullanılabilir.");
+            if(!CanExtraDraw)return Reject("Ek çekim turda bir kez, 1 mana karşılığında ve destende kart varken kullanılabilir.");
+            // A drawn card is new information, so earlier moves can no longer be taken back.
+            undo.Clear();
             players[CurrentPlayer].Mana--;extraDrawUsed=true;Draw(CurrentPlayer);return true;
         }
-        public bool CanExtraDraw => CanAct&&!extraDrawUsed&&players[CurrentPlayer].Mana>0;
+        public bool CanExtraDraw => CanAct&&!extraDrawUsed&&players[CurrentPlayer].Mana>0&&players[CurrentPlayer].DeckCount>0&&(!HiddenHands||players[CurrentPlayer].HandCount<CardHand.MaxCards);
         public bool HasTaunt(int playerIndex)
         {
             if (playerIndex < 0 || playerIndex > 1) return false;
@@ -164,6 +204,7 @@ namespace CardGame.Core
                 return Reject("Hazır bir kart ve geçerli bir hedef seç.");
             if (HasTaunt(1 - CurrentPlayer) && (targetIndex < 0 || enemy.Units[targetIndex].Ability != CardAbility.Taunt))
                 return Reject("Önce KALKAN (Koruma) özelliğine sahip rakip karta saldırmalısın.");
+            SaveUndo();
             var attacker=own.Units[attackerIndex];attacker.Ready=false;
             var outcome = new AttackOutcome
             {
@@ -179,7 +220,7 @@ namespace CardGame.Core
                 {
                     int heal = Math.Max(1, attacker.Attack / 2);
                     int before = own.Health;
-                    own.Health = Math.Min(MultiCardRules.HeroHealth, own.Health + heal);
+                    own.Health = Math.Min(own.MaxHealth, own.Health + heal);
                     outcome.AttackerHealed = own.Health - before;
                 }
                 Status="Rakip kahramana "+attacker.Attack+" hasar.";
@@ -224,14 +265,14 @@ namespace CardGame.Core
                 {
                     int heal = Math.Max(1, dmgToTarget / 2);
                     int before = own.Health;
-                    own.Health = Math.Min(MultiCardRules.HeroHealth, own.Health + heal);
+                    own.Health = Math.Min(own.MaxHealth, own.Health + heal);
                     outcome.AttackerHealed = own.Health - before;
                 }
                 if (target.Ability == CardAbility.Lifesteal && dmgToAttacker > 0 && enemy.Health > 0)
                 {
                     int heal = Math.Max(1, dmgToAttacker / 2);
                     int before = enemy.Health;
-                    enemy.Health = Math.Min(MultiCardRules.HeroHealth, enemy.Health + heal);
+                    enemy.Health = Math.Min(enemy.MaxHealth, enemy.Health + heal);
                     outcome.DefenderHealed = enemy.Health - before;
                 }
 
@@ -248,6 +289,7 @@ namespace CardGame.Core
             var p = players[CurrentPlayer];
             p.MaxMana = Math.Min(MultiCardRules.MaximumMana, p.MaxMana + amount);
             p.Mana = Math.Min(MultiCardRules.MaximumMana, p.Mana + amount);
+            undo.Clear();
             Status = "Test: +" + amount + " mana eklendi.";
         }
         public void ForceDrawCard()
@@ -271,7 +313,7 @@ namespace CardGame.Core
         }
         private void BeginTurn(bool drawCard=true)
         {
-            Turn++;var p=players[CurrentPlayer];p.MaxMana=Math.Min(MultiCardRules.MaximumMana,p.MaxMana+1);p.Mana=p.MaxMana;
+            undo.Clear();LastTurnDraw=false;Turn++;var p=players[CurrentPlayer];p.MaxMana=Math.Min(MultiCardRules.MaximumMana,p.MaxMana+1);p.Mana=p.MaxMana;
             foreach(var unit in p.Units)unit.Ready=true;
             extraDrawUsed=false;Status="Oyuncu "+(CurrentPlayer+1)+": kart oyna veya saldır.";if(drawCard)Draw(CurrentPlayer);
         }
@@ -279,6 +321,11 @@ namespace CardGame.Core
         {
             var p=players[player];
             if(p.DeckCount==0){p.Fatigue++;int damage=p.Fatigue*MultiCardRules.FatigueStep;p.Health=Math.Max(0,p.Health-damage);Status="Deste boş: "+damage+" yorgunluk hasarı.";CheckWinner();return;}
+            if(HiddenHands)
+            {
+                if(p.HiddenHandCount>=CardHand.MaxCards){Status="Elin dolu: bu tur kart çekme.";return;}
+                p.HiddenHandCount++;LastTurnDraw=true;Status="Destenden 1 kart çek; okutmana gerek yok.";return;
+            }
             if(PhysicalMode){PendingDrawCount=1;LastPhysicalDraw=null;LastDrawBurned=false;Status="Destenden 1 fiziksel kart çek ve okut.";return;}
             if(!p.Hand.TryAdd(p.Deck.Dequeue()))Status="El dolu: çekilen kart yakıldı.";
         }
@@ -287,6 +334,42 @@ namespace CardGame.Core
             if(players[0].Health>0&&players[1].Health>0)return;
             IsOver=true;Winner=players[0].Health==0&&players[1].Health==0?-1:players[0].Health>0?0:1;
             Status=Winner<0?"Berabere!":"Oyuncu "+(Winner+1)+" kazandı!";
+        }
+        // --- Undo: deterministic moves of the current turn only (misread card, wrong target). ---
+        private sealed class Snapshot
+        {
+            public readonly int[] Health=new int[2],Mana=new int[2],Hidden=new int[2];
+            public readonly List<CardData>[] Hand=new List<CardData>[2],Discard=new List<CardData>[2];
+            public readonly List<Unit>[] Units=new List<Unit>[2];
+            public readonly Dictionary<int,CardData>[] Remaining=new Dictionary<int,CardData>[2];
+        }
+        private readonly Stack<Snapshot> undo=new Stack<Snapshot>();
+        public bool CanUndo => CanAct&&undo.Count>0;
+        private void SaveUndo()
+        {
+            var s=new Snapshot();
+            for(int i=0;i<2;i++)
+            {
+                var p=players[i];s.Health[i]=p.Health;s.Mana[i]=p.Mana;s.Hidden[i]=p.HiddenHandCount;
+                s.Hand[i]=new List<CardData>();for(int c=0;c<p.Hand.Count;c++)s.Hand[i].Add(p.Hand[c]);
+                s.Discard[i]=new List<CardData>(p.Discarded);s.Units[i]=p.Units.Select(u=>u.Copy()).ToList();
+                s.Remaining[i]=new Dictionary<int,CardData>(p.RemainingPhysical);
+            }
+            undo.Push(s);
+        }
+        public bool Undo()
+        {
+            if(!CanUndo)return Reject("Geri alınacak hamle yok.");
+            var s=undo.Pop();
+            for(int i=0;i<2;i++)
+            {
+                var p=players[i];p.Health=s.Health[i];p.Mana=s.Mana[i];p.HiddenHandCount=s.Hidden[i];
+                while(p.Hand.Count>0)p.Hand.TryTake(p.Hand.Count-1,out _);
+                foreach(var card in s.Hand[i])p.Hand.TryAdd(card);
+                p.Discarded.Clear();p.Discarded.AddRange(s.Discard[i]);p.Units.Clear();p.Units.AddRange(s.Units[i]);
+                p.RemainingPhysical.Clear();foreach(var pair in s.Remaining[i])p.RemainingPhysical.Add(pair.Key,pair.Value);
+            }
+            LastAttack=null;Status="Son hamle geri alındı. Fiziksel kartları da eski yerine koy.";return true;
         }
         private bool Reject(string message){Status=message;return false;}
     }

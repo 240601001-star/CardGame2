@@ -101,7 +101,7 @@ namespace CardGame.Core
                 int cost = MultiCardMatch.CostOf(c);
                 var ab = CardAbilities.Of(c);
                 int score = cost * 12 + c.attackPower + c.health / 4;
-                if (own.Health < 300 && ab == CardAbility.Taunt) score += 45;
+                if (own.Health < own.MaxHealth / 2 && ab == CardAbility.Taunt) score += 45;
                 if (ab == CardAbility.Charge) score += 25;
                 if (score > bestScore) { bestScore = score; bestHand = i; }
             }

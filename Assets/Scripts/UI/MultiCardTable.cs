@@ -7,6 +7,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace CardGame.UI
 {
@@ -36,6 +39,22 @@ namespace CardGame.UI
         private GameObject passPanel,leavePanel;
         private int selectedHand=-1,selectedAttacker=-1;
         private bool handoff;
+        // Card shown to the camera in hidden-hand mode; the app does not know the rest of the hand.
+        private int selectedHiddenID=-1;
+        private readonly MultiCardHoldGate holdGate=new MultiCardHoldGate();
+        private const float PlayHoldSeconds=1f,HeroHoldSeconds=1.5f;
+        private const string HiddenHandsKey="ArcaneDuel.HiddenHands";
+        private static bool HiddenHandsPreferred
+        {
+            get=>PlayerPrefs.GetInt(HiddenHandsKey,1)!=0;
+            set{PlayerPrefs.SetInt(HiddenHandsKey,value?1:0);PlayerPrefs.Save();}
+        }
+        private Button undoMove,handModeButton;
+        private RectTransform holdBar,holdFill;
+        private readonly ArcanePlaytestLog playtest=new ArcanePlaytestLog();
+        private bool Digital=>Match!=null&&!Match.PhysicalMode;
+        private bool AITurn=>ArcaneTestMode.VsAI&&Digital&&Match.CurrentPlayer==1;
+        private void ClearSelection(){selectedHand=selectedAttacker=selectedHiddenID=-1;holdGate.Cancel();}
         private bool resultSoundPlayed;
         private PhysicalDeckRegistry deckRegistry;
         private GameObject setupPanel,discardPanel,deckResetPanel,rulesPanel;
@@ -79,7 +98,10 @@ namespace CardGame.UI
             play=ArcaneMainMenu.Action("PlayCardButton",sidebar,"KARTI OYNA",.07f,.235f,.93f,.30f,PlaySelected);
             draw=ArcaneMainMenu.Action("DrawCardButton",sidebar,"KART ÇEK • 1 MANA",.07f,.16f,.93f,.225f,RequestExtraDraw);
             endTurn=ArcaneMainMenu.Action("EndTurnButton",sidebar,"TURU BİTİR",.07f,.085f,.93f,.15f,EndTurn);
-            ArcaneMainMenu.Action("RestartTableButton",sidebar,"YENİ MAÇ",.07f,.015f,.93f,.075f,Restart);
+            ArcaneMainMenu.Action("RestartTableButton",sidebar,"YENİ MAÇ",.07f,.015f,.49f,.075f,Restart);
+            undoMove=ArcaneMainMenu.Action("UndoMoveButton",sidebar,"GERİ AL",.51f,.015f,.93f,.075f,UndoMove);
+            holdBar=ArcaneMainMenu.Box("Portrait",canvas,.02f,.566f,.80f,.580f,new Color(.05f,.05f,.06f));
+            holdFill=ArcaneMainMenu.Box("Fill",holdBar,0,0,0,1,ArcaneMainMenu.Gold);holdBar.gameObject.SetActive(false);
             foreach(var button in new[]{play,draw,endTurn})button.GetComponentInChildren<TMP_Text>().fontSize=22;
             var cameraBox=ArcaneMainMenu.Box("CameraPreviewBox",sidebar,.07f,.69f,.93f,.89f,Color.black);
             var previewObject=new GameObject("MultiCardCameraPreview",typeof(RectTransform),typeof(RawImage));
@@ -120,24 +142,20 @@ namespace CardGame.UI
         {
             if (testToolsToggle != null) testToolsToggle.gameObject.SetActive(Match != null && !Match.PhysicalMode);
             if (testToolbar != null) testToolbar.SetActive(Match != null && !Match.PhysicalMode && testToolsOpen);
-            if (ArcaneTestMode.Enabled || ArcaneTestMode.MultiCardDigital)
-            {
-                cameraPreviewPanel.SetActive(false);
-                cameraToggle.gameObject.SetActive(false);
-                if (scanStatus != null) scanStatus.gameObject.SetActive(false);
-            }
+            bool noCamera=Digital||ArcaneTestMode.Enabled||ArcaneTestMode.MultiCardDigital;
             if(guidanceButton==null)return;
             bool help=ArcaneGuidance.Visible;
             guidanceButton.GetComponentInChildren<TMP_Text>().text=ArcaneGuidance.ButtonLabel;
             setupHelp.gameObject.SetActive(help);setupMessage.gameObject.SetActive(help);
-            selection.gameObject.SetActive(help||(Match!=null&&!handoff&&(selectedHand>=0||selectedAttacker>=0)));
+            selection.gameObject.SetActive(help||(Match!=null&&!handoff&&(selectedHand>=0||selectedAttacker>=0||selectedHiddenID>=0)));
             status.gameObject.SetActive(help||(Match!=null&&Match.IsOver));
-            cameraPreviewPanel.SetActive(!handoff&&!ModalOpen&&(help||previewOpen));
+            cameraPreviewPanel.SetActive(!noCamera&&!handoff&&!ModalOpen&&(help||previewOpen));
+            cameraToggle.gameObject.SetActive(!noCamera);
             cameraToggle.interactable=!handoff&&!ModalOpen;
             bool unavailable=scanner==null||!scanner.IsCameraRunning;
             cameraToggle.GetComponentInChildren<TMP_Text>().text=unavailable?"KAMERA · !":(help||previewOpen)?"KAMERAYI GİZLE":"KAMERA";
-            if(!help)scanStatus.text=unavailable?"Kamera kullanılamıyor":Match!=null&&Match.PendingDrawCount>0?"BEKLEYEN KART · "+Match.PendingDrawCount:"";
-            scanStatus.gameObject.SetActive(help||unavailable||(Match!=null&&Match.PendingDrawCount>0));
+            if(!help&&!holdGate.Active)scanStatus.text=unavailable?"Kamera kullanılamıyor":Match!=null&&Match.PendingDrawCount>0?"BEKLEYEN KART · "+Match.PendingDrawCount:"";
+            scanStatus.gameObject.SetActive(!noCamera&&(help||unavailable||holdGate.Active||(Match!=null&&Match.PendingDrawCount>0)));
             foreach(var text in ambientHints)text.gameObject.SetActive(help);
             foreach(var root in new[]{hand,ownBoard,enemyBoard})foreach(Transform child in root)
                 if(child.name=="Empty"||child.name=="EmptyHand")child.gameObject.SetActive(help);
@@ -154,7 +172,7 @@ namespace CardGame.UI
             MobileRect("OwnInfo",.02f,.245f,.70f,.30f);MobileRect("Hand",.02f,.02f,.70f,.245f);MobileRect("Controls",.72f,.02f,.98f,.89f);
             MobileRect("TurnInfo",.04f,.91f,.96f,.99f);MobileRect("CameraPreviewBox",.04f,.65f,.96f,.91f);
             MobileRect("CameraScanStatus",.04f,.52f,.96f,.65f);MobileRect("Status",.04f,.43f,.96f,.52f);MobileRect("Selection",.04f,.34f,.96f,.43f);
-            MobileRect("PlayCardButton",.04f,.23f,.96f,.33f);MobileRect("DrawCardButton",.04f,.12f,.96f,.22f);MobileRect("EndTurnButton",.04f,.01f,.96f,.11f);
+            MobileRect("PlayCardButton",.04f,.23f,.96f,.33f);MobileRect("DrawCardButton",.04f,.12f,.60f,.22f);MobileRect("UndoMoveButton",.62f,.12f,.96f,.22f);ArcaneUIFactory.Rect(holdBar,.02f,.540f,.70f,.556f);MobileRect("EndTurnButton",.04f,.01f,.96f,.11f);
             var restart=canvas.GetComponentsInChildren<RectTransform>(true).First(t=>t.name=="RestartTableButton");restart.gameObject.SetActive(false);
             ArcaneMainMenu.Action("MobileRestart",rulesPanel.transform,"YENİ MAÇ",.08f,.055f,.31f,.15f,()=>{rulesPanel.SetActive(false);Restart();});
             ArcaneMainMenu.Action("MobileRetryCamera",leavePanel.transform,"KAMERAYI DENE",.30f,.15f,.70f,.25f,()=>{leavePanel.SetActive(false);scanner.RetryCamera();});
@@ -174,7 +192,8 @@ namespace CardGame.UI
         {
             setupPanel=ArcaneMainMenu.Box("PhysicalDeckSetup",canvas,.025f,.11f,.79f,.915f,ArcaneMainMenu.Panel).gameObject;
             var root=setupPanel.transform;
-            setupHeading=ArcaneMainMenu.Label("SetupHeading",root,"DESTE KAYDI",.055f,.82f,.75f,.96f,30,ArcaneMainMenu.Gold);
+            setupHeading=ArcaneMainMenu.Label("SetupHeading",root,"DESTE KAYDI",.055f,.82f,.46f,.96f,30,ArcaneMainMenu.Gold);
+            handModeButton=ArcaneMainMenu.Action("HandModeButton",root,"",.47f,.84f,.75f,.94f,()=>{HiddenHandsPreferred=!HiddenHandsPreferred;Refresh();});
             setupCount=ArcaneMainMenu.Label("SetupCount",root,"0 / 20",.76f,.82f,.945f,.96f,28,ArcaneMainMenu.Gold);
             setupHelp=ArcaneMainMenu.Label("SetupHelp",root,"Her oyuncu 20 farklı kart kaydeder. Kartları birlikte göster.\nAynı kart iki desteye eklenemez. Kayıttan sonra fiziksel olarak karıştırın.",.055f,.69f,.945f,.81f,17,Color.white);
             setupLeft=ArcaneMainMenu.Label("SetupCardsLeft",root,"",.055f,.24f,.48f,.68f,20,Color.white,TextAnchor.UpperLeft);
@@ -202,6 +221,7 @@ namespace CardGame.UI
         {
             setupPanel.SetActive(!handoff);if(ArcaneMobile.Enabled){ownInfo.gameObject.SetActive(false);enemyInfo.gameObject.SetActive(false);}
             setupHeading.text="OYUNCU "+(deckRegistry.CurrentPlayer+1)+(ArcaneMobile.Enabled?" · DESTE":" · DESTE KAYDI");
+            handModeButton.GetComponentInChildren<TMP_Text>().text=HiddenHandsPreferred?"EL: SENDE · HIZLI":"EL: EKRANDA · OKUTMALI";
             setupCount.text=deckRegistry.Count+" / "+PhysicalDeckRegistry.DeckSize;
             var cards=deckRegistry.GetDeck(deckRegistry.CurrentPlayer);
             setupLeft.text=cards.Count==0?"Henüz kart kaydedilmedi.":DeckNames(cards,0,10);setupRight.text=DeckNames(cards,10,10);setupMessage.text=bulkMessage;
@@ -211,7 +231,7 @@ namespace CardGame.UI
             if(loadSavedDecksButton!=null)loadSavedDecksButton.interactable=ArcaneDeckStorage.HasSavedDecks&&!handoff;
             ownInfo.text="TOPLU TARAMA · Kartlar birbirini kapatmasın.";enemyInfo.text="DESTE KAYDI · 20 FARKLI KART";
             turnInfo.text="OYUNCU "+(deckRegistry.CurrentPlayer+1);status.text="Fiziksel desteni kaydet.";selection.text="20 kart tamamlanınca DESTENİ KAYDET.\nArdından fiziksel desteni karıştır.";
-            play.interactable=draw.interactable=endTurn.interactable=enemyHero.interactable=discardButton.interactable=false;
+            undoMove.interactable=play.interactable=draw.interactable=endTurn.interactable=enemyHero.interactable=discardButton.interactable=false;
             ArcaneUIHighlight.Show(enemyHero.gameObject,ArcaneUIHighlight.Kind.None);
             Clear(hand);Clear(ownBoard);Clear(enemyBoard);ownViews.Clear();enemyViews.Clear();
         }
@@ -222,10 +242,12 @@ namespace CardGame.UI
             rulesPanel=ArcaneMainMenu.Box("MultiCardRules",canvas,0,0,1,1,new Color(.025f,.03f,.065f,.99f)).gameObject;rulesPanel.GetComponent<Image>().raycastTarget=true;rulesPanel.GetComponent<Image>().sprite=null;rulesPanel.GetComponent<Image>().color=new Color(.025f,.02f,.018f,1);
             ArcaneMainMenu.Box("RulesFrame",rulesPanel.transform,.04f,.035f,.96f,.965f,ArcaneMainMenu.Panel);
             ArcaneMainMenu.Label("Title",rulesPanel.transform,"FİZİKSEL MASA KURALLARI",.10f,.83f,.90f,.95f,32,ArcaneMainMenu.Gold);
-            string first="BASILI DEĞERLER\nKart üzerindeki HP ve ATK aynen kullanılır.\nMavi köşedeki sayı bu modun mana bedelidir.\n\nKAHRAMAN\nHer oyuncu "+MultiCardRules.HeroHealth+" canla başlar.\nRakip kartı veya kahramanı hedef seçebilirsin.\n\nSAVAŞ\nYeni oynanan kart o tur saldıramaz.\nHer birlik kendi turunda bir kez saldırır.\nKartlar karşılıklı ve aynı anda hasar verir.\nÖlen kartı kullanılmış yığınına ayır.";
-            string second="MANA\nİlk oyuncu "+MultiCardRules.StartingMana+", ikinci oyuncu "+MultiCardRules.SecondStartingMana+" mana ile başlar.\nHer kendi turunda +1; en fazla "+MultiCardRules.MaximumMana+" mana.\nEk çekim 1 mana ve turda bir kezdir.\n\nEL VE DESTE\nİki oyuncu da "+MultiCardRules.FirstOpeningCards+" başlangıç kartı okutur.\nİkinci oyuncu ilk turunda ayrıca 1 kart çeker.\nHer tur çektiğin kartı oynamadan önce okut.\n20 kartlık deste · 10 kartlık el · 7 masa kartı.\n\nDESTE BİTİNCE\nYorgunluk hasarı "+MultiCardRules.FatigueStep+", "+(MultiCardRules.FatigueStep*2)+", "+(MultiCardRules.FatigueStep*3)+" diye artar.";
-            ArcaneMainMenu.Label("PrintedStatsRules",rulesPanel.transform,first,.08f,.22f,.48f,.80f,19,Color.white,TextAnchor.UpperLeft);
-            ArcaneMainMenu.Label("ManaDrawRules",rulesPanel.transform,second,.53f,.22f,.93f,.80f,19,Color.white,TextAnchor.UpperLeft);
+            string first="SIRANDA\n1. Destenden 1 kart çek.\n2. Kart oyna, saldır; istediğin sırayla.\n3. TURU BİTİR"+(ArcaneMobile.Enabled?"":" (T tuşu)")+".\n\nKAMERAYLA OYNA\nKartını göster: seçilir, manası görünür.\nTutmaya devam et: oynanır.\nMasadaki hazır kartını göster, sonra rakip kartı göster: saldırır.\nHazır kartını tutmaya devam et: kahramana saldırır.\nYanlış okunursa GERİ AL"+(ArcaneMobile.Enabled?"":" (Z tuşu)")+".\n\nKAZANMA\nRakip kahramanın "+MultiCardRules.HeroHealth+" canını bitir.";
+            string second="SAVAŞ\nKarttaki HP ve ATK aynen geçerlidir.\nYeni oynanan kart sonraki tur saldırır.\nHer kart turda bir kez saldırır.\nİki kart aynı anda hasar verir.\nÖleni kullanılmış yığınına ayır.\n\nMANA\nİlk oyuncu "+MultiCardRules.StartingMana+", ikinci "+MultiCardRules.SecondStartingMana+" ile başlar.\nHer turunda +1; en fazla "+MultiCardRules.MaximumMana+".\nEk çekim: turda bir kez, 1 mana.\n\nDESTE VE EL\n20 kartlık deste; "+MultiCardRules.FirstOpeningCards+" kartla başla.\nElde en fazla "+CardHand.MaxCards+", masada "+MultiCardMatch.BoardLimit+" kart.\nDeste bitince her çekişte artan hasar: "+MultiCardRules.FatigueStep+", "+(MultiCardRules.FatigueStep*2)+", "+(MultiCardRules.FatigueStep*3)+"…";
+            string third="YETENEKLER\n\nKALKAN\nRakip önce bu karta saldırmalı.\n\nHÜCUM\nOynandığı tur saldırabilir.\n\nBARİYER\nAldığı ilk vuruşu yok sayar.\n\nZEHİR\nKartlara vururken +15 hasar.\n\nCAN ÇALMA\nVerdiği hasarın yarısı kadar kahramanını iyileştirir.\n\nMana ve yetenek kartta basılı değil: başvuru listesini yanında tut veya kartı kameraya göster.";
+            ArcaneMainMenu.Label("PrintedStatsRules",rulesPanel.transform,first,.075f,.18f,.355f,.82f,17,Color.white,TextAnchor.UpperLeft);
+            ArcaneMainMenu.Label("ManaDrawRules",rulesPanel.transform,second,.375f,.18f,.655f,.82f,17,Color.white,TextAnchor.UpperLeft);
+            ArcaneMainMenu.Label("AbilityRules",rulesPanel.transform,third,.675f,.18f,.93f,.82f,17,Color.white,TextAnchor.UpperLeft);
             ArcaneMainMenu.Action("CloseRulesButton",rulesPanel.transform,"MASAYA DÖN",.38f,.055f,.62f,.15f,()=>{rulesPanel.SetActive(false);scanGate.Lock();});rulesPanel.SetActive(false);
         }
         public void ShowRules()
@@ -244,18 +266,19 @@ namespace CardGame.UI
             if(feedback!=null)feedback.Clear();
             bulkGate.Reset();bulkMessage="Önce kamera alanını boşalt; ardından kartları birlikte göster.";
             deckRegistry=new PhysicalDeckRegistry(Resources.LoadAll<CardData>("Cards"));Match=null;
-            selectedHand=selectedAttacker=-1;handoff=false;scanGate.Lock();scanMessage="Önce kamerayı boşalt; sonra destendeki ilk kartı okut.";
+            ClearSelection();handoff=false;scanGate.Lock();scanMessage="Önce kamerayı boşalt; sonra destendeki ilk kartı okut.";
             passPanel.SetActive(false);discardPanel.SetActive(false);deckResetPanel.SetActive(false);rulesPanel.SetActive(false);Refresh();
         }
         public void Restart()
         {
             if(deckRegistry==null||!deckRegistry.IsComplete){ResetDecks();return;}
             if(feedback!=null)feedback.Clear();
-            resultSoundPlayed=false;Match=MultiCardMatch.CreatePhysical(deckRegistry.GetDeck(0),deckRegistry.GetDeck(1));
-            selectedHand=selectedAttacker=-1;scanGate.Lock();handoff=true;setupPanel.SetActive(false);discardPanel.SetActive(false);
-            passText.text="Tüm kartları kendi destelerinize geri alın ve fiziksel olarak karıştırın.\nOyuncu 1, destenden "+MultiCardRules.FirstOpeningCards+" kart çek; hazır olduğunda tek tek okut.";
+            resultSoundPlayed=false;Match=MultiCardMatch.CreatePhysical(deckRegistry.GetDeck(0),deckRegistry.GetDeck(1),HiddenHandsPreferred);playtest.Begin(Time.realtimeSinceStartup);
+            ClearSelection();scanGate.Lock();handoff=true;setupPanel.SetActive(false);discardPanel.SetActive(false);
+            passText.text="Tüm kartları kendi destelerinize geri alın ve karıştırın.\n"+OpeningInstruction;
             passPanel.SetActive(true);Refresh();
         }
+        private string OpeningInstruction=>Match.HiddenHands?"Her oyuncu kendi destesinden "+MultiCardRules.FirstOpeningCards+" kart çeksin; okutmaya gerek yok.\nOyuncu 1 başlar ve ilk turunda kart çekmez.":"Oyuncu 1, destenden "+MultiCardRules.FirstOpeningCards+" kart çek; hazır olduğunda tek tek okut.";
         public void ConfirmRegisteredDeck()
         {
             if(Match!=null||handoff||ModalOpen||!deckRegistry.Confirm()){Refresh();return;}
@@ -271,24 +294,25 @@ namespace CardGame.UI
         public void RequestExtraDraw()
         {
             if(!CanInteract||!Match.CanExtraDraw)return;
-            if(Match.ExtraDraw()){selectedHand=selectedAttacker=-1;scanGate.Lock();}Refresh();
+            bool drawn=Match.ExtraDraw();if(drawn){ClearSelection();scanGate.Lock();}Refresh();
+            if(drawn&&Match.HiddenHands)feedback.Popup("DESTENDEN 1 KART ÇEK",ArcaneUIFeedback.Center(hand),ArcaneMainMenu.Gold);
         }
         public void SelectHand(int index)
         {
             if(!CanInteract||!Match.CanAct)return;
-            selectedHand=index;selectedAttacker=-1;Refresh();
+            ClearSelection();selectedHand=index;Refresh();
         }
         public void PlaySelected()
         {
             if(!CanInteract)return;
-            bool played=Match.Play(selectedHand);
-            if(played){selectedHand=-1;scanGate.Lock();}Refresh();
+            bool played=Match.HiddenHands?Match.PlayHidden(selectedHiddenID):Match.Play(selectedHand);
+            if(played){ClearSelection();scanGate.Lock();AddCombatLog("Oyuncu "+(Match.CurrentPlayer+1)+": "+Match.Status);}Refresh();
             if(played&&ownViews.TryGetValue(Match.GetPlayer(Match.CurrentPlayer).Board.Count-1,out var view)){feedback.Played(ArcaneUIFeedback.Center(view));feedback.CardPop(view);}
         }
         public void SelectAttacker(int index)
         {
             if(!CanInteract||!Match.CanAct)return;
-            selectedAttacker=index;selectedHand=-1;Refresh();
+            ClearSelection();selectedAttacker=index;Refresh();
         }
         public void AttackTarget(int index)
         {
@@ -302,7 +326,7 @@ namespace CardGame.UI
             int attackerSlot=selectedAttacker;
             int oldAttackerHP=attacker!=null?attacker.Health:0,oldTargetHP=target!=null?target.Health:enemy.Health;
             bool accepted=Match.Attack(selectedAttacker,index);
-            if(accepted){selectedAttacker=-1;scanGate.Lock();}Refresh();
+            if(accepted){ClearSelection();scanGate.Lock();}Refresh();
             if(!accepted)return;
             var outcome = Match.LastAttack;
             RectTransform defenderMotion=index<0?enemyHero.GetComponent<RectTransform>():target!=null&&target.Health>0&&enemyViews.TryGetValue(index,out var defender)?defender:null;
@@ -321,37 +345,47 @@ namespace CardGame.UI
             }
             if (outcome != null) AddCombatLog($"{outcome.AttackerName} → {outcome.TargetName} ({outcome.DamageToTarget} hasar)");
         }
+        public void UndoMove()
+        {
+            if(!CanInteract||AITurn||!Match.Undo())return;
+            feedback.Clear();ClearSelection();scanGate.Lock();playtest.Undos++;scanMessage=Match.Status;AddCombatLog("Son hamle geri alındı.");
+            Refresh();feedback.Popup("GERİ ALINDI",ArcaneUIFeedback.Center(ownBoard),ArcaneMainMenu.Gold);
+        }
         public void EndTurn()
         {
             if(!CanInteract||!Match.EndTurn())return;
-            feedback.Clear();selectedHand=selectedAttacker=-1;scanGate.Lock();
-            bool skip = ArcaneTestMode.SkipHandoff || ArcaneTestMode.VsAI || !Match.PhysicalMode && ArcaneTestMode.Enabled;
+            feedback.Clear();ClearSelection();scanGate.Lock();
+            bool skip = ArcaneTestMode.SkipHandoff || ArcaneTestMode.VsAI || Match.HiddenHands || !Match.PhysicalMode && ArcaneTestMode.Enabled;
             handoff=!Match.IsOver && !skip;Refresh();
             if (handoff)
             {
                 passText.text="Ekranı Oyuncu "+(Match.CurrentPlayer+1)+"'e devret.\nDestenden 1 kart çek; hazır olduğunda okut.";passPanel.SetActive(true);
+            }
+            else if(Match.HiddenHands&&!Match.IsOver)
+            {
+                // Nothing secret is on screen, so the turn passes without a hand-over step.
+                scanMessage=Match.Status;ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Turn);
+                feedback.Popup("SIRA: OYUNCU "+(Match.CurrentPlayer+1),ArcaneUIFeedback.Center(ownBoard),ArcaneMainMenu.Gold);
             }
         }
         public void ConfirmHandoff(){if(handoff)ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Turn);handoff=false;scanGate.Lock();scanMessage="Önce kamera alanını boşalt; sonra tek kart okut.";passPanel.SetActive(false);Refresh();}
         public void Refresh()
         {
             if(Match==null){RefreshRegistration();return;}
-            if(Match.IsOver&&!resultSoundPlayed){resultSoundPlayed=true;ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Win);ArcaneHaptics.Impact();}
+            if(Match.IsOver&&!resultSoundPlayed){resultSoundPlayed=true;ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Win);ArcaneHaptics.Impact();if(Match.PhysicalMode)playtest.Finish(Match,Time.realtimeSinceStartup);}
             setupPanel.SetActive(false);if(ArcaneMobile.Enabled){ownInfo.gameObject.SetActive(true);enemyInfo.gameObject.SetActive(true);}
             discardButton.interactable=!handoff;
-            if(Match.IsOver)selectedHand=selectedAttacker=-1;
+            if(Match.IsOver)ClearSelection();
             var own=Match.GetPlayer(Match.CurrentPlayer);var enemy=Match.GetPlayer(1-Match.CurrentPlayer);
-            ownInfo.text=$"OYUNCU {Match.CurrentPlayer+1}   ♥ {own.Health}   •   MANA {own.Mana}/{own.MaxMana}   •   DESTE {own.DeckCount}   •   EL {own.Hand.Count}/10   •   KULLANILMIŞ {own.Discard.Count}";
-            enemyInfo.text=$"OYUNCU {2-Match.CurrentPlayer}   ♥ {enemy.Health}   •   EL {enemy.Hand.Count}   •   DESTE {enemy.DeckCount}";
+            ownInfo.text=$"OYUNCU {Match.CurrentPlayer+1}   ♥ {own.Health}   •   MANA {own.Mana}/{own.MaxMana}   •   DESTE {own.DeckCount}   •   EL {own.HandCount}/10   •   KULLANILMIŞ {own.Discard.Count}";
+            enemyInfo.text=$"OYUNCU {2-Match.CurrentPlayer}   ♥ {enemy.Health}   •   EL {enemy.HandCount}   •   DESTE {enemy.DeckCount}";
             turnInfo.text=Match.IsOver?"MAÇ BİTTİ":Match.OpeningHands?$"BAŞLANGIÇ ELİ\nOYUNCU {Match.CurrentPlayer+1}":$"TUR {Match.Turn}\nOYUNCU {Match.CurrentPlayer+1}";
-            status.text=Match.Status;selection.text=Match.PendingDrawCount>0?$"ÇEKME BEKLİYOR\n{Match.PendingDrawCount} kartı tek tek okut.\n\nKartları fiziksel destenin üstünden çek.":"El kartını okut → Oyna\n\nSaldırganı okut → hedefe tıkla";
-            if(selectedHand>=0&&selectedHand<own.Hand.Count)
-            {
-                var c=own.Hand[selectedHand];selection.text=$"{c.cardName}\n\n{MultiCardMatch.CostOf(c)} MANA\n{MultiCardMatch.AttackOf(c)} ATK / {MultiCardMatch.HealthOf(c)} CAN";
-            }
-            if(selectedAttacker>=0&&selectedAttacker<own.Board.Count)selection.text=own.Board[selectedAttacker].Ready?"SALDIRI HEDEFİ SEÇ\n\nRakip karta veya kahramana tıkla.":"Bu kart sonraki tur saldırabilir.";
+            status.text=Match.IsOver&&Match.PhysicalMode?Match.Status+"\n"+playtest.Summary:Match.Status;selection.text=Match.PendingDrawCount>0?$"ÇEKME BEKLİYOR\n{Match.PendingDrawCount} kartı tek tek okut.\n\nKartları fiziksel destenin üstünden çek.":Match.PhysicalMode?"Kartını göster ve tut → oynanır\n\nSaldırganı göster → rakip kartı göster":"El kartını seç → Oyna\n\nSaldırganı seç → hedefe tıkla";
+            var chosen=selectedHand>=0&&selectedHand<own.Hand.Count?own.Hand[selectedHand]:Match.FindHiddenCard(selectedHiddenID);
+            if(chosen!=null)selection.text=$"{chosen.cardName}\n\n{MultiCardMatch.CostOf(chosen)} MANA · {CardAbilities.Label(CardAbilities.Of(chosen))}\n{MultiCardMatch.AttackOf(chosen)} ATK / {MultiCardMatch.HealthOf(chosen)} CAN";
+            if(selectedAttacker>=0&&selectedAttacker<own.Board.Count)selection.text=own.Board[selectedAttacker].Ready?Match.PhysicalMode?"HEDEF SEÇ\n\nRakip kartı göster veya tıkla.\nKahraman için tutmaya devam et.":"SALDIRI HEDEFİ SEÇ\n\nRakip karta veya kahramana tıkla.":"Bu kart sonraki tur saldırabilir.";
             Clear(hand);Clear(ownBoard);Clear(enemyBoard);ownViews.Clear();enemyViews.Clear();
-            if(!handoff)for(int i=0;i<own.Hand.Count;i++)
+            if(!handoff&&!AITurn)for(int i=0;i<own.Hand.Count;i++)
             {
                 int slot=i;var c=own.Hand[i];var view=CardButton("HandCard_"+i,hand,c,i,ArcaneMobile.Enabled?own.Hand.Count:Mathf.Max(6,own.Hand.Count),MultiCardMatch.HealthOf(c),MultiCardMatch.AttackOf(c),selectedHand==i,Match.CanPlay(i)?green:ArcaneMainMenu.Panel,()=>SelectHand(slot),true,"");
                 view.interactable=CanInteract&&Match.CanAct;
@@ -360,24 +394,47 @@ namespace CardGame.UI
             for(int i=0;i<own.Board.Count;i++)
             {
                 int slot=i;var u=own.Board[i];var view=CardButton("OwnUnit_"+i,ownBoard,u.Card,i,ArcaneMobile.Enabled?own.Board.Count:7,u.Health,u.Attack,selectedAttacker==i,u.Ready?green:ArcaneMainMenu.Panel,()=>SelectAttacker(slot),false,selectedAttacker==i?"SEÇİLİ":u.Ready?"HAZIR":"BEKLİYOR");
-                ownViews[i]=view.GetComponent<RectTransform>();view.interactable=CanInteract&&Match.CanAct;
+                ownViews[i]=view.GetComponent<RectTransform>();view.interactable=CanInteract&&!AITurn&&Match.CanAct;
                 ArcaneUIHighlight.Show(view.gameObject,handoff||!Match.CanAct?ArcaneUIHighlight.Kind.None:selectedAttacker==i?ArcaneUIHighlight.Kind.Selected:u.Ready?ArcaneUIHighlight.Kind.Ready:ArcaneUIHighlight.Kind.None);
             }
             for(int i=0;i<enemy.Board.Count;i++)
             {
                 int slot=i;var u=enemy.Board[i];var view=CardButton("EnemyUnit_"+i,enemyBoard,u.Card,i,ArcaneMobile.Enabled?enemy.Board.Count:7,u.Health,u.Attack,false,new Color(.24f,.11f,.16f),()=>AttackTarget(slot),false,"");
-                enemyViews[i]=view.GetComponent<RectTransform>();view.interactable=CanAttackTarget;
+                enemyViews[i]=view.GetComponent<RectTransform>();view.interactable=!AITurn&&CanAttackTarget;
                 ArcaneUIHighlight.Show(view.gameObject,CanAttackTarget?ArcaneUIHighlight.Kind.Target:ArcaneUIHighlight.Kind.None);
             }
-            if(!handoff&&own.Hand.Count==0)ArcaneMainMenu.Label("EmptyHand",hand,Match.PendingDrawCount>0?"Destenden çektiğin kartları tek tek okut.":"Elinde kart yok.",.04f,.30f,.96f,.70f,18,new Color(.65f,.6f,.5f));
+            if(AITurn)ArcaneMainMenu.Label("AIThinking",hand,"RAKİP OYNUYOR…",.04f,.30f,.96f,.70f,20,ArcaneMainMenu.Gold);
+            else if(!handoff&&Match.HiddenHands)DrawHiddenHand(own);
+            else if(!handoff&&own.Hand.Count==0)ArcaneMainMenu.Label("EmptyHand",hand,Match.PendingDrawCount>0?"Destenden çektiğin kartları tek tek okut.":"Elinde kart yok.",.04f,.30f,.96f,.70f,18,new Color(.65f,.6f,.5f));
             if(own.Board.Count==0)ArcaneMainMenu.Label("Empty",ownBoard,Match.PendingDrawCount>0?"Önce çekilen kartları okut; sonra hamle yap.":"Elinden bir kart seçip masaya oyna.",.04f,.30f,.96f,.70f,18,new Color(.45f,.60f,.60f));
             if(enemy.Board.Count==0)ArcaneMainMenu.Label("Empty",enemyBoard,"Rakip masası boş",.04f,.30f,.96f,.70f,18,new Color(.60f,.45f,.52f));
-            play.interactable=CanInteract&&Match.CanPlay(selectedHand);
-            draw.interactable=CanInteract&&Match.CanExtraDraw;endTurn.interactable=CanInteract&&Match.CanAct;
+            play.interactable=CanInteract&&!AITurn&&(Match.HiddenHands?Match.CanPlayHidden(selectedHiddenID):Match.CanPlay(selectedHand));
+            undoMove.interactable=CanInteract&&!AITurn&&Match.CanUndo;
+            draw.interactable=CanInteract&&!AITurn&&Match.CanExtraDraw;endTurn.interactable=CanInteract&&!AITurn&&Match.CanAct;
             draw.GetComponentInChildren<TMP_Text>().text=Match.PendingDrawCount>0?(ArcaneGuidance.Visible?"ÇEKİLENİ OKUT":"KART BEKLENİYOR"):"EK ÇEKİM · 1 MANA";
             enemyHero.interactable=CanAttackTarget;
             enemyHero.GetComponentInChildren<TMP_Text>().text=CanAttackTarget?"HEDEF: RAKİP KAHRAMAN":"RAKİP KAHRAMAN";
             ArcaneUIHighlight.Show(enemyHero.gameObject,CanAttackTarget?ArcaneUIHighlight.Kind.Target:ArcaneUIHighlight.Kind.None);
+        }
+        /// <summary>Always-visible prompt: the hand itself stays with the player, only the shown card appears.</summary>
+        private void DrawHiddenHand(MultiCardMatch.Player own)
+        {
+            var card=Match.FindHiddenCard(selectedHiddenID);
+            string text="ELİNDE "+own.HandCount+" KART";
+            if(card!=null)
+            {
+                bool playable=Match.CanPlayHidden(card.cardID);int cost=MultiCardMatch.CostOf(card);
+                var view=CardButton("HiddenCard",hand,card,0,ArcaneMobile.Enabled?1:6,card.health,card.attackPower,true,green,PlaySelected,true,"");
+                view.interactable=CanInteract&&playable;ArcaneUIHighlight.Show(view.gameObject,playable?ArcaneUIHighlight.Kind.Selected:ArcaneUIHighlight.Kind.None);
+                text=CardAbilities.FormatCardName(card.cardName)+" · "+cost+" MANA\n"+(playable?"Oynamak için kartı tut veya KARTI OYNA'ya bas.":own.Board.Count>=MultiCardMatch.BoardLimit?"Masan dolu.":"Manan yetmiyor ("+own.Mana+").");
+            }
+            else if(!Match.IsOver)text+="\n"+(Match.LastTurnDraw?"Destenden 1 kart çek; okutmana gerek yok.\n":"")+"Oynamak için kartını kameraya göster ve tut.";
+            var label=ArcaneMainMenu.Label("HiddenHandPrompt",hand,text,card!=null?.20f:.04f,.12f,.96f,.88f,20,ArcaneMainMenu.Gold);
+            if(ArcaneMobile.Enabled&&hand is RectTransform content)
+            {
+                float width=((RectTransform)content.parent).rect.width;content.sizeDelta=new Vector2(width,0);
+                if(card!=null){var r=(RectTransform)hand.GetChild(hand.childCount-2);r.sizeDelta=new Vector2(width*.26f,r.sizeDelta.y);ArcaneUIFactory.Rect(label.rectTransform,.29f,.05f,.98f,.95f);}
+            }
         }
         private bool CanScan => !handoff&&!ModalOpen&&((Match==null&&deckRegistry!=null)||(Match!=null&&!Match.IsOver));
         private void OnEnable(){BindScanner();}
@@ -419,7 +476,34 @@ namespace CardGame.UI
         }
         private void CameraDetected(int id,Vector2 position)
         {
-            if(Match!=null&&scanGate.Observe(id,Time.unscaledTime,CanScan))SelectPhysicalCard(id);
+            if(Match==null)return;
+            float now=Time.unscaledTime;
+            if(holdGate.Active&&CanScan)
+            {
+                if(holdGate.Observe(id,now))CommitHold();
+                return;
+            }
+            if(!scanGate.Observe(id,now,CanScan))return;
+            bool drawing=Match.PendingDrawCount>0;
+            if(!SelectPhysicalCard(id)){playtest.Rejected++;return;}
+            playtest.Scans++;ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Scan);
+            if(drawing)return;
+            if(play.interactable)holdGate.Begin(id,now,PlayHoldSeconds);
+            else if(selectedAttacker>=0&&Match.CanAttackHero(selectedAttacker))holdGate.Begin(id,now,HeroHoldSeconds);
+        }
+        /// <summary>The selected card stayed in front of the camera: play it, or strike the hero with it.</summary>
+        private void CommitHold()
+        {
+            if(selectedAttacker>=0)AttackTarget(-1);else PlaySelected();
+            scanMessage=Match.Status;
+        }
+        private void UpdateHold()
+        {
+            holdGate.Tick(Time.unscaledTime);
+            holdBar.gameObject.SetActive(holdGate.Active);
+            if(!holdGate.Active)return;
+            holdFill.anchorMax=new Vector2(Mathf.Clamp01(holdGate.Progress),1);
+            holdBar.SetAsLastSibling();
         }
         private void CameraLost(int id){scanGate.Lost();}
         private void CameraFrame(int count)
@@ -444,7 +528,7 @@ namespace CardGame.UI
                 if(!accepted&&!ArcaneGuidance.Visible)feedback.Popup("KART KABUL EDİLMEDİ",ArcaneUIFeedback.Center(hand),new Color(1,.55f,.4f));
                 if(accepted)
                 {
-                    selectedHand=selectedAttacker=-1;scanGate.Lock();
+                    ClearSelection();scanGate.Lock();
                     if(Match.CurrentPlayer!=before)
                     {
                         feedback.Clear();handoff=true;passText.text=Match.OpeningHands?"Ekranı Oyuncu 2'ye devret.\nDestenden "+MultiCardRules.SecondOpeningCards+" kart çek ve tek tek okut.":"Başlangıç elleri hazır. Ekranı Oyuncu 1'e devret.\nİlk tur başlayacak.";passPanel.SetActive(true);
@@ -452,16 +536,32 @@ namespace CardGame.UI
                 }
                 Refresh();return accepted;
             }
-            var own=Match.GetPlayer(Match.CurrentPlayer);
+            var own=Match.GetPlayer(Match.CurrentPlayer);var enemy=Match.GetPlayer(1-Match.CurrentPlayer);
+            for(int i=0;i<enemy.Board.Count;i++)if(enemy.Board[i].Card.cardID==id)
+            {
+                if(!CanAttackTarget){Refuse("Önce saldıracak kendi kartını göster.","ÖNCE SALDIRGANI GÖSTER");return false;}
+                if(!Match.CanAttackUnit(selectedAttacker,i)){Refuse("Önce KALKAN yetenekli rakip karta saldırmalısın.","ÖNCE KALKAN");return false;}
+                AttackTarget(i);scanMessage=Match.Status;return true;
+            }
+            if(Match.FindHiddenCard(id)!=null)
+            {
+                ClearSelection();selectedHiddenID=id;Refresh();
+                scanMessage=Match.CanPlayHidden(id)?"Tutmaya devam et: kart oynanacak.":"Bu kart şu anda oynanamaz.";return true;
+            }
             for(int i=0;i<own.Hand.Count;i++)if(own.Hand[i].cardID==id)
             {
-                SelectHand(i);scanMessage="Kart seçildi. Oynamak için KARTI OYNA.";return true;
+                SelectHand(i);scanMessage=Match.CanPlay(i)?"Tutmaya devam et: kart oynanacak.":"Bu kart şu anda oynanamaz.";return true;
             }
             for(int i=0;i<own.Board.Count;i++)if(own.Board[i].Card.cardID==id&&own.Board[i].Ready)
             {
-                SelectAttacker(i);scanMessage="Saldırgan seçildi. Rakip kartı veya kahramanı seç.";return true;
+                SelectAttacker(i);scanMessage="Saldırgan seçildi. Rakip kartı göster; kahraman için tutmaya devam et.";return true;
             }
-            scanMessage="Kart aktif oyuncunun elinde değil veya masada hazır değil.";if(!ArcaneGuidance.Visible&&feedback!=null)feedback.Popup("KART KULLANILAMIYOR",ArcaneUIFeedback.Center(hand),new Color(1,.55f,.4f));return false;
+            if(own.Board.Any(u=>u.Card.cardID==id)){Refuse("Bu kart bu tur saldıramaz.","KART HAZIR DEĞİL");return false;}
+            Refuse("Kart sıradaki oyuncunun elinde veya masasında değil.","KART KULLANILAMIYOR");return false;
+        }
+        private void Refuse(string message,string popup)
+        {
+            scanMessage=message;if(feedback!=null)feedback.Popup(popup,ArcaneUIFeedback.Center(hand),new Color(1,.55f,.4f));
         }
         private void BuildTestToolbar()
         {
@@ -560,7 +660,7 @@ namespace CardGame.UI
             resultSoundPlayed = false;
             var allCards = Resources.LoadAll<CardData>("Cards");
             Match = new MultiCardMatch(allCards, Environment.TickCount);
-            selectedHand = selectedAttacker = -1;
+            ClearSelection();
             handoff = false;
             combatLog.Clear();
             if (setupPanel != null) setupPanel.SetActive(false);
@@ -581,13 +681,14 @@ namespace CardGame.UI
             }
             if (feedback != null) feedback.Clear();
             resultSoundPlayed = false;
-            Match = MultiCardMatch.CreatePhysical(p1, p2);
-            selectedHand = selectedAttacker = -1;
+            Match = MultiCardMatch.CreatePhysical(p1, p2, HiddenHandsPreferred);
+            playtest.Begin(Time.realtimeSinceStartup);
+            ClearSelection();
             scanGate.Lock();
             handoff = true;
             setupPanel.SetActive(false);
             discardPanel.SetActive(false);
-            passText.text = "Kayıtlı desteler yüklendi. Fiziksel olarak karıştırın.\nOyuncu 1, destenden " + MultiCardRules.FirstOpeningCards + " kart çek; hazır olduğunda tek tek okut.";
+            passText.text = "Kayıtlı desteler yüklendi. Fiziksel olarak karıştırın.\n" + OpeningInstruction;
             passPanel.SetActive(true);
             Refresh();
         }
@@ -642,6 +743,7 @@ namespace CardGame.UI
             if (ArcaneTestMode.VsAI && Match != null && !Match.IsOver && Match.CurrentPlayer == 1 && !handoff && !aiRunning)
                 StartCoroutine(RunMultiCardAI());
             if(scanner==null||scanStatus==null)return;
+            UpdateHold();UpdateShortcuts();
             scanner.BulkRegistrationMode=Match==null&&CanScan;
             if(!CanScan){scanGate.Lock();bulkGate.Reset();return;}
             if(!scanner.IsCameraRunning)
@@ -651,7 +753,18 @@ namespace CardGame.UI
             if(scanner.LastAnalysisTime<0||Time.unscaledTime-scanner.LastAnalysisTime>scanner.VisibilityTimeout)
             {bulkGate.Reset();scanGate.Lock();scanStatus.text="Kameradan yeni görüntü bekleniyor.";return;}
             if(Match==null){scanStatus.text=(bulkGate.WaitingForClear?"Kamera alanını boşalt.\n":"TOPLU TARAMA · "+deckRegistry.Count+" / 20\n")+bulkMessage;return;}
+            if(holdGate.Active){scanStatus.text=(selectedAttacker>=0?"KAHRAMANA SALDIRI":"KART OYNANIYOR")+"\nTutmaya devam et · vazgeçmek için çek";return;}
             scanStatus.text=(scanGate.WaitingForClear?"Kartı kaldır; kamera boş kalsın.\n":"Bir kartı sabit göster.\n")+scanMessage;
+        }
+        /// <summary>Keyboard shortcuts for a player whose hands are full of cards.</summary>
+        private void UpdateShortcuts()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var keys=Keyboard.current;
+            if(keys==null||AITurn||!CanInteract)return;
+            if(keys.tKey.wasPressedThisFrame&&Match.CanAct)EndTurn();
+            else if(keys.zKey.wasPressedThisFrame)UndoMove();
+#endif
         }
         private Button CardButton(string name,Transform parent,CardData card,int index,int slots,int hp,int atk,bool selected,Color color,UnityEngine.Events.UnityAction action,bool isHand,string ready)
         {

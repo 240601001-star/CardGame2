@@ -54,7 +54,7 @@ namespace CardGame.UI
         [SerializeField] private GameObject tacticGuidePanel;
         private GameManager _game;
         private ArcaneUIFeedback feedback;
-        private Button guidanceButton,cameraToggle;
+        private Button guidanceButton,cameraToggle,cancelCardButton;
         private bool previewOpen;
         private TMP_Text[] quietHints;
         private DuelState? soundState;
@@ -138,6 +138,7 @@ namespace CardGame.UI
             var root=card.transform.parent;
             guidanceButton=ArcaneMainMenu.Action("DuelGuidanceButton",root,ArcaneGuidance.ButtonLabel,.66f,.02f,.82f,.08f,()=>{ArcaneGuidance.SetVisible(!ArcaneGuidance.Visible);Refresh();ApplyGuidance();});
             cameraToggle=ArcaneMainMenu.Action("DuelCameraButton",root,"KAMERA",.42f,.70f,.58f,.76f,()=>{previewOpen=!previewOpen;Refresh();ApplyGuidance();});
+            cancelCardButton=ArcaneMainMenu.Action("DuelCancelCardButton",root,"YANLIŞ KART · GERİ AL",.40f,.70f,.60f,.76f,()=>_game?.CancelSelectedCard());
             quietHints= root.GetComponentsInChildren<TMP_Text>(true).Where(t=>t.name=="TacticHelp"||t.name=="HiddenHelp").ToArray();
         }
         private void LateUpdate(){ApplyGuidance();}
@@ -145,6 +146,7 @@ namespace CardGame.UI
         {
             if(guidanceButton==null||_game==null)return;
             bool help=ArcaneGuidance.Visible;
+            cancelCardButton.gameObject.SetActive(_game.CanCancelCard);
             guidanceButton.GetComponentInChildren<TMP_Text>().text=ArcaneGuidance.ButtonLabel;
             bool scanning=_game.State==DuelState.WaitingForPlayer1Card||_game.State==DuelState.WaitingForPlayer2Card;
             bool tactics=_game.State==DuelState.WaitingForPlayer1Tactic||_game.State==DuelState.WaitingForPlayer2Tactic;
@@ -233,12 +235,15 @@ namespace CardGame.UI
         }
         private string DeckSummary(int player)
         {
+            var played = _game.GetPlayedCards(player);
+            if (_game.OpenDecks)
+                return $"OYUNCU {player + 1} • OYNANAN\n" + (played.Count == 0 ? "Karışık 5 kart çek" : string.Join("   ", played.Select(id => "No " + id)));
             string text = $"OYUNCU {player + 1} • DESTE\n";
             var deck = _game.GetDeck(player);
             for (int i = 0; i < deck.Count; i++)
             {
                 int id = deck[i];
-                text += $"{id}{(_game.HasUsedCard(id) ? " ×" : "")}   ";
+                text += $"{id}{(played.Contains(id) ? " ×" : "")}   ";
             }
             return text;
         }
