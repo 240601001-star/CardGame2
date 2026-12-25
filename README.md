@@ -10,7 +10,7 @@ Başlamadan önce her oyuncu için [docs/hizli-basvuru.html](docs/hizli-basvuru.
 2. Turunda 1 kart çek. **Okutmana gerek yok**, kart elinde gizli kalır.
 3. Kartını kameraya göster: seçilir. **1 saniye tutmaya devam et: oynanır.**
 4. Saldırmak için masadaki hazır kartını göster, kaldır, sonra **rakip kartı göster**. Kahramana saldırmak için kendi kartını 1,5 saniye tut.
-5. Turu bitir: düğme veya `T`. Yanlış okuma ya da hamle: GERİ AL veya `Z`.
+5. Turu bitir: düğme veya `T`. Yanlış okuma ya da hamle: GERİ AL veya `Z`. Kurallar, savaş günlüğü, kullanılmış kartlar, kamera ve yeni maç sağ üstteki **MENÜ** içindedir.
 
 Deste kaydı ekranındaki **EL** düğmesi eski akışa döner: her çekilen kart okutulur, el ekranda görünür, ekran elden ele geçer.
 

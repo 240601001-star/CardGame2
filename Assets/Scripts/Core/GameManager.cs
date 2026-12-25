@@ -282,8 +282,8 @@ namespace CardGame.Core
         public string GetMarkerStatus(int id)
         {
             if (!IsGameActive) return string.IsNullOrEmpty(ConfigurationError) ? "Maç bitti" : ConfigurationError;
-            if (AwaitingCardRemoval) return "Önce kartı kaldırın; yeni boş kareler bekleniyor";
             if (!IsScanningState) return StatusMessage;
+            if (AwaitingCardRemoval) return "Önce kartı kameradan kaldır";
             if (id < 0) return StatusMessage;
             if (HasUsedCard(id)) return "Bu kart maçta kullanıldı";
             if (!OwnsCard(CurrentTurnPlayer, id)) return "Kart diğer oyuncuya ait";

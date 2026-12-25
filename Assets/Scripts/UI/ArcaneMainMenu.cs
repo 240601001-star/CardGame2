@@ -18,6 +18,7 @@ namespace CardGame.UI
         [SerializeField] private TMP_Text volumeValue,settingsStatus;
         [SerializeField] private Button modesButton,settingsButton,quitButton,localButton,multiButton,backButton,saveButton;
         private bool loading;
+        private GameObject developer;
         public static readonly Color Ink=ArcaneUIFactory.Ink,Panel=new Color(.08f,.065f,.055f),Gold=ArcaneUIFactory.Gold;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void ApplySavedSettings()
@@ -34,20 +35,45 @@ namespace CardGame.UI
             volume.onValueChanged.AddListener(value=>{volumeValue.text=Mathf.RoundToInt(value*100)+"%";AudioListener.volume=value;});
             PolishVolumeSlider();BindPhoneLobby();
             var leftRoot = modesButton.transform.parent;
-            Rect(modesButton.GetComponent<RectTransform>(), .075f, .56f, .39f, .64f);
-            Action("TestModeButton", leftRoot, "HIZLI TEST · KAMERASIZ", .075f, .46f, .39f, .54f, () => ArcaneTestHubPanel.Open(transform));
-            Action("CollectionButton", leftRoot, "KART KOLEKSİYONU", .075f, .36f, .39f, .44f, () => ArcaneCollectionPanel.Open(transform));
-            Rect(settingsButton.GetComponent<RectTransform>(), .075f, .26f, .39f, .34f);
-            Rect(quitButton.GetComponent<RectTransform>(), .075f, .16f, .39f, .24f);
-            Action("VisualRecognitionTestButton",modes.transform,"GÖRSELDEN TANIMA · DENEY",.075f,.005f,.925f,.09f,()=>VisualRecognitionPanel.Open(transform));
-            var onlineEntry=modes.transform.Find("OnlineButton");if(onlineEntry!=null)Rect(onlineEntry.GetComponent<RectTransform>(),.075f,.10f,.925f,.18f);
-            Rect(multiButton.GetComponent<RectTransform>(),.085f,.195f,.915f,.29f);
+            Rect(modesButton.GetComponent<RectTransform>(), .075f, .55f, .39f, .635f);
+            Action("CollectionButton", leftRoot, "KART KOLEKSİYONU", .075f, .44f, .39f, .525f, () => ArcaneCollectionPanel.Open(transform));
+            Rect(settingsButton.GetComponent<RectTransform>(), .075f, .33f, .39f, .415f);
+            Rect(quitButton.GetComponent<RectTransform>(), .075f, .22f, .39f, .305f);
+            ArcaneUIFactory.Quiet(Action("DeveloperButton", leftRoot, "GELİŞTİRİCİ", .16f, .055f, .305f, .11f, ShowDeveloper));
+            BuildModes();BuildDeveloper();
             Rect(settingsStatus.rectTransform,.08f,.755f,.92f,.80f);
             Action("FeedbackSettingsButton",settings.transform,"GERİ BİLDİRİM",.08f,.16f,.48f,.235f,()=>ArcaneFeedbackOptions.Show(transform));
             Action("CameraSettingsButton",settings.transform,"KAMERA AYARLARI",.52f,.16f,.92f,.235f,()=>ArcaneCameraSettingsPanel.Open(transform));
-            if(ArcaneMobile.Enabled){multiButton.GetComponentInChildren<TMP_Text>(true).text="FİZİKSEL KART · TELEFON TESTİ";var online=modes.transform.Find("OnlineButton");if(online!=null)online.gameObject.SetActive(false);}
+            if(ArcaneMobile.Enabled){var online=developer.transform.Find("OnlineButton");if(online!=null)online.gameObject.SetActive(false);}
             ShowModes();
         }
+        /// <summary>Two equal choices: the quick duel and the full table.</summary>
+        private void BuildModes()
+        {
+            if(modes.transform.Find("LocalDuel") is RectTransform local)Rect(local,.075f,.455f,.925f,.80f);
+            var box=Box("MultiCardMode",modes.transform,.075f,.075f,.925f,.42f,Panel);
+            Label("MultiHeading",box,"ÇOKLU KART",.06f,.68f,.94f,.92f,25,Gold);
+            Label("MultiSummary",box,"Kendi 20 kartlık desten\nMana • Yetenekler • Masa savaşı",.06f,.36f,.94f,.68f,18,Color.white);
+            var help=modes.transform.Find("MultiHelp");if(help!=null)help.gameObject.SetActive(false);
+            multiButton.transform.SetParent(box,false);Rect(multiButton.GetComponent<RectTransform>(),.10f,.08f,.90f,.31f);
+            multiButton.GetComponentInChildren<TMP_Text>(true).text="MASAYI KUR";
+        }
+        /// <summary>Tests and experiments stay reachable without competing with the real game modes.</summary>
+        private void BuildDeveloper()
+        {
+            var source=(RectTransform)modes.transform;
+            var root=Box("DeveloperPanel",source.parent,source.anchorMin.x,source.anchorMin.y,source.anchorMax.x,source.anchorMax.y,Panel);
+            root.offsetMin=source.offsetMin;root.offsetMax=source.offsetMax;developer=root.gameObject;
+            Label("Heading",root,"GELİŞTİRİCİ",.08f,.80f,.92f,.94f,32,Gold);
+            Label("Help",root,"Testler ve deneysel özellikler. Oynamak için gerekli değiller.",.08f,.68f,.92f,.79f,16,Color.white);
+            Action("TestModeButton",root,"HIZLI TEST · KAMERASIZ",.10f,.52f,.90f,.62f,()=>ArcaneTestHubPanel.Open(transform));
+            Action("VisualRecognitionTestButton",root,"GÖRSELDEN TANIMA · DENEY",.10f,.38f,.90f,.48f,()=>VisualRecognitionPanel.Open(transform));
+            var online=modes.transform.Find("OnlineButton");
+            if(online!=null){online.SetParent(root,false);Rect(online.GetComponent<RectTransform>(),.10f,.24f,.90f,.34f);}
+            ArcaneUIFactory.Quiet(Action("DeveloperBackButton",root,"GERİ",.35f,.08f,.65f,.17f,ShowModes));
+            developer.SetActive(false);
+        }
+        private void ShowDeveloper(){modes.SetActive(false);settings.SetActive(false);developer.SetActive(true);}
         private void BindPhoneLobby()
         {
             var online=modes.transform.Find("OnlineButton");if(online==null)return;
@@ -71,11 +97,11 @@ namespace CardGame.UI
             var handle=new GameObject("VolumeHandle",typeof(RectTransform),typeof(Image));handle.transform.SetParent(slide.transform,false);
             var rect=handle.GetComponent<RectTransform>();rect.sizeDelta=new Vector2(18,0);handle.GetComponent<Image>().color=Gold;handle.GetComponent<Image>().raycastTarget=false;volume.handleRect=rect;
         }
-        public void ShowModes(){modes.SetActive(true);settings.SetActive(false);}
+        public void ShowModes(){modes.SetActive(true);settings.SetActive(false);developer.SetActive(false);}
         public void ShowSettings()
         {
             volume.value=AudioListener.volume;volumeValue.text=Mathf.RoundToInt(volume.value*100)+"%";fullscreen.isOn=Screen.fullScreen;
-            quality.value=QualitySettings.GetQualityLevel();quality.RefreshShownValue();settingsStatus.text="";modes.SetActive(false);settings.SetActive(true);
+            quality.value=QualitySettings.GetQualityLevel();quality.RefreshShownValue();settingsStatus.text="";modes.SetActive(false);developer.SetActive(false);settings.SetActive(true);
         }
         public void SaveSettings()
         {

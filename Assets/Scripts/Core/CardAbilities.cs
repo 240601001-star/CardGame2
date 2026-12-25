@@ -125,6 +125,20 @@ namespace CardGame.Core
             }
         }
 
+        /// <summary>One short sentence for the multi-card table.</summary>
+        public static string TableHint(CardAbility ability)
+        {
+            switch (ability)
+            {
+                case CardAbility.Taunt: return "Rakip önce bu karta saldırmalı.";
+                case CardAbility.Charge: return "Oynandığı tur saldırabilir.";
+                case CardAbility.Shield: return "Aldığı ilk vuruşu yok sayar.";
+                case CardAbility.Venom: return "Kartlara vururken +15 hasar.";
+                case CardAbility.Lifesteal: return "Hasarının yarısı kadar kahramanını iyileştirir.";
+                default: return "";
+            }
+        }
+
         public static Color BadgeColor(CardAbility ability)
         {
             switch (ability)

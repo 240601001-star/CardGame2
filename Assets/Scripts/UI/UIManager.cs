@@ -57,6 +57,7 @@ namespace CardGame.UI
         private Button guidanceButton,cameraToggle,cancelCardButton;
         private bool previewOpen;
         private TMP_Text[] quietHints;
+        private readonly TMP_Text[] privacyLabels=new TMP_Text[2];
         private DuelState? soundState;
         private int feedbackRound=-1,feedbackExchange=-1;
         private readonly int[] previousHP=new int[2];
@@ -136,10 +137,23 @@ namespace CardGame.UI
             if(guidanceButton!=null||cardIconImage==null)return;
             var card=cardIconImage.GetComponentInParent<ArcaneCardView>();if(card==null)return;
             var root=card.transform.parent;
-            guidanceButton=ArcaneMainMenu.Action("DuelGuidanceButton",root,ArcaneGuidance.ButtonLabel,.66f,.02f,.82f,.08f,()=>{ArcaneGuidance.SetVisible(!ArcaneGuidance.Visible);Refresh();ApplyGuidance();});
+            guidanceButton=ArcaneMainMenu.Action("DuelGuidanceButton",root,ArcaneGuidance.ButtonLabel,.69f,.01f,.82f,.066f,()=>{ArcaneGuidance.SetVisible(!ArcaneGuidance.Visible);Refresh();ApplyGuidance();});
             cameraToggle=ArcaneMainMenu.Action("DuelCameraButton",root,"KAMERA",.42f,.70f,.58f,.76f,()=>{previewOpen=!previewOpen;Refresh();ApplyGuidance();});
             cancelCardButton=ArcaneMainMenu.Action("DuelCancelCardButton",root,"YANLIŞ KART · GERİ AL",.40f,.70f,.60f,.76f,()=>_game?.CancelSelectedCard());
-            quietHints= root.GetComponentsInChildren<TMP_Text>(true).Where(t=>t.name=="TacticHelp"||t.name=="HiddenHelp").ToArray();
+            ArcaneUIFactory.Quiet(guidanceButton);ArcaneUIFactory.Quiet(cameraToggle);ArcaneUIFactory.Quiet(cancelCardButton);
+            var texts=root.GetComponentsInChildren<TMP_Text>(true);
+            quietHints=texts.Where(t=>t.name=="TacticHelp").ToArray();
+            foreach(var text in texts)if(text.name=="HiddenHelp")text.gameObject.SetActive(false);
+            // The score is already on the two banners; one line per closed card is enough.
+            if(scoreText!=null)scoreText.gameObject.SetActive(false);
+            var body=ArcaneUITheme.Current.bodyFont;
+            foreach(var text in new[]{player1TacticText,player2TacticText,roundResultText,handoffText})if(text!=null)text.font=body;
+            for(int i=0;i<2;i++)
+            {
+                var panel=i==0?player1PrivacyPanel:player2PrivacyPanel;
+                if(panel!=null)privacyLabels[i]=panel.GetComponentsInChildren<TMP_Text>(true).FirstOrDefault(t=>t.name!="HiddenHelp");
+                if(privacyLabels[i]!=null)privacyLabels[i].font=body;
+            }
         }
         private void LateUpdate(){ApplyGuidance();}
         private void ApplyGuidance()
@@ -206,25 +220,36 @@ namespace CardGame.UI
                 _game.CardsRevealed ? $"Düello tamamlandı\n{_game.ExchangeNumber} eşzamanlı saldırı\n\nHasar: {_game.LastBattle.Player1Damage} / {_game.LastBattle.Player2Damage}" :
                 _game.CanChooseTactic ? "Taktiğinizi gizlice seçin\n\nSaldırı > Odak\nOdak > Savunma\nSavunma > Saldırı" : "ARCANE DUEL\n\nKartlar hazır olduğunda\ndüello başlayacak.");
             if (roundResultPanel != null) roundResultPanel.SetActive(_game.State == DuelState.RoundResult);
-            Set(roundResultText, _game.StatusMessage);
+            Set(roundResultText, _game.StatusMessage + "\n<size=70%>" + ResultReason() + "</size>");
             if (endTurnButton != null) endTurnButton.interactable = _game.CanContinueRound;
             if (gameOverPanel != null) gameOverPanel.SetActive(_game.State == DuelState.GameOver);
             Set(gameOverText, !string.IsNullOrEmpty(_game.ConfigurationError) ? _game.ConfigurationError :
                 (_game.Score.Winner == -1 ? "MAÇ BERABERE" : $"OYUNCU {_game.Score.Winner + 1} MAÇI KAZANDI") +
-                $"   •   {_game.Score.Player1} – {_game.Score.Player2}\n{_game.StatusMessage}");
+                $"   •   {_game.Score.Player1} – {_game.Score.Player2}\n{ResultReason()}");
             Set(player1DeckText, DeckSummary(0));
             Set(player2DeckText, DeckSummary(1));
             RefreshFeedback();
+        }
+        /// <summary>Explains the round, so players learn the tactic triangle while playing.</summary>
+        private string ResultReason()
+        {
+            if (!_game.CardsRevealed || _game.LastBattle == null) return "";
+            Tactic one = _game.GetRevealedTactic(0).Value, two = _game.GetRevealedTactic(1).Value;
+            if (one == two) return $"İki taktik de {TacticLabel(one)}: kartların gücü belirledi.";
+            int better = BattleResolver.Beats(one, two) ? 0 : 1;
+            string text = $"{TacticLabel(better == 0 ? one : two)}, {TacticLabel(better == 0 ? two : one)} taktiğini yendi: Oyuncu {better + 1} %{BattleResolver.TacticBonusPercent} fazla hasar verdi.";
+            return _game.LastBattle.Winner == 1 - better ? text + " Ama rakip kart daha güçlüydü." : text;
         }
         private void ShowCard(int player, Image image, TMP_Text nameText, TMP_Text stats, TMP_Text tacticText, Slider bar, TMP_Text hpText)
         {
             CardData card = _game.GetVisibleCard(player);
             bool reveal = _game.CardsRevealed;
-            Set(nameText, card != null ? CardAbilities.FormatCardName(card.cardName) : "KART GİZLİ / BEKLENİYOR");
+            Set(nameText, card != null ? CardAbilities.FormatCardName(card.cardName) : "");
+            Set(privacyLabels[player], _game.IsTacticLocked(player) ? "HAZIR" : "BEKLENİYOR");
             string abilityTag = card != null ? CardAbilities.Label(CardAbilities.Of(card)) : "";
-            Set(stats, card != null ? $"ATK {card.attackPower}   •   HP {card.health}" + (string.IsNullOrEmpty(abilityTag) ? "" : $"   •   {abilityTag}") : "Seçimler tamamlanınca açıklanır");
+            Set(stats, card != null ? $"ATK {card.attackPower}   •   HP {card.health}" + (string.IsNullOrEmpty(abilityTag) ? "" : $"   •   {abilityTag}") : "");
             if (image != null) { image.sprite = card != null ? card.cardIcon : null; image.enabled = image.sprite != null; }
-            Set(tacticText, reveal ? TacticLabel(_game.GetRevealedTactic(player).Value) : "TAKTİK GİZLİ");
+            Set(tacticText, reveal ? TacticLabel(_game.GetRevealedTactic(player).Value) : "");
             if (bar != null)
             {
                 bar.gameObject.SetActive(reveal);
@@ -237,7 +262,7 @@ namespace CardGame.UI
         {
             var played = _game.GetPlayedCards(player);
             if (_game.OpenDecks)
-                return $"OYUNCU {player + 1} • OYNANAN\n" + (played.Count == 0 ? "Karışık 5 kart çek" : string.Join("   ", played.Select(id => "No " + id)));
+                return played.Count == 0 ? "DESTEDEN 5 KART AL" : "OYNANAN: " + string.Join(", ", played);
             string text = $"OYUNCU {player + 1} • DESTE\n";
             var deck = _game.GetDeck(player);
             for (int i = 0; i < deck.Count; i++)

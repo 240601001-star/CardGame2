@@ -82,6 +82,13 @@ namespace CardGame.UI
             var go=Clone(Theme.buttonPrefab,parent);go.name=name;Rect(go.GetComponent<RectTransform>(),x0,y0,x1,y1);
             go.GetComponentInChildren<TMP_Text>(true).text=value;var button=go.GetComponent<Button>();button.onClick.RemoveAllListeners();button.onClick.AddListener(action);StyleButton(button);if(Application.isPlaying)ArcaneUIAudio.Bind(button);return button;
         }
+        /// <summary>Secondary action: muted frame and text, so only the main action shines.</summary>
+        public static Button Quiet(Button button)
+        {
+            button.GetComponent<Image>().color=new Color(.58f,.56f,.54f);
+            var text=button.GetComponentInChildren<TMP_Text>(true);if(text!=null)text.color=new Color(.80f,.76f,.69f);
+            return button;
+        }
         public static void StyleButton(Button button)
         {
             var text=button.GetComponentInChildren<TMP_Text>(true);if(text==null)return;

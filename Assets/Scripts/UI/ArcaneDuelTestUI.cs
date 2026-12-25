@@ -13,7 +13,7 @@ namespace CardGame.UI
     {
         private Transform canvas;
         private GameObject testRoot, toolsDrawer, pickerPanel, logPanel;
-        private Button toggleTestButton, toolsToggleButton, pickerToggleButton, logToggleButton, aiButton;
+        private Button toolsToggleButton, pickerToggleButton, logToggleButton, aiButton;
         private TMP_Text logText, pickerHeader;
         private readonly List<string> logs = new List<string>(8);
         private readonly System.Random rng = new System.Random();
@@ -29,9 +29,6 @@ namespace CardGame.UI
             canvas = ArcaneMainMenu.CreateCanvas("DuelTestCanvas", 40);
             canvas.SetParent(transform, false);
             var safe = ArcaneUIFactory.SafeContent(canvas);
-
-            toggleTestButton = ArcaneMainMenu.Action("EnterTestModeButton", safe, "TEST MODU", 0.02f, 0.02f, 0.16f, 0.08f, ToggleTestMode);
-            toggleTestButton.GetComponentInChildren<TMP_Text>().fontSize = 18;
 
             testRoot = new GameObject("DuelTestRoot", typeof(RectTransform));
             testRoot.transform.SetParent(safe, false);
@@ -128,7 +125,6 @@ namespace CardGame.UI
         private void RefreshModeVisibility()
         {
             if (testRoot != null) testRoot.SetActive(ArcaneTestMode.Enabled);
-            if (toggleTestButton != null) toggleTestButton.gameObject.SetActive(!ArcaneTestMode.Enabled);
         }
 
         private void RefreshDrawers()

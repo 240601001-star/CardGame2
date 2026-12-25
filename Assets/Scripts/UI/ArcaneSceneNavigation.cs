@@ -26,7 +26,8 @@ namespace CardGame.UI
         private void Awake()
         {
             var canvas=ArcaneMainMenu.CreateCanvas("NavigationCanvas",50);canvas.SetParent(transform,false);canvas=ArcaneUIFactory.SafeContent(canvas);
-            var menuButton=ArcaneMainMenu.Action("MainMenuButton",canvas,"ANA MENÜ",.84f,.02f,.98f,.08f,()=>confirmation.SetActive(true));
+            var menuButton=ArcaneMainMenu.Action("MainMenuButton",canvas,"ANA MENÜ",.84f,.01f,.98f,.066f,()=>confirmation.SetActive(true));
+            ArcaneUIFactory.Quiet(menuButton);
             var menuLabel=menuButton.GetComponentInChildren<TMPro.TMP_Text>();menuLabel.fontSizeMax=22;menuLabel.fontSizeMin=16;
             confirmation=ArcaneMainMenu.Box("LeaveMatchConfirmation",canvas,0,0,1,1,new Color(0,0,0,.86f)).gameObject;
             confirmation.GetComponent<UnityEngine.UI.Image>().raycastTarget=true;

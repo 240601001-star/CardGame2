@@ -39,7 +39,7 @@ namespace CardGame.UI
         public static void CardPosition(Transform content,RectTransform card,int index,int count)
         {
             var parent=content as RectTransform;float available=((RectTransform)content.parent).rect.width;
-            float width=Mathf.Max(150,available/Mathf.Min(4,Mathf.Max(1,count)));
+            float width=Mathf.Max(150,available/4);
             parent.sizeDelta=new Vector2(Mathf.Max(available,count*width),0);
             card.anchorMin=Vector2.zero;card.anchorMax=Vector2.up;card.pivot=new Vector2(0,.5f);card.sizeDelta=new Vector2(width-10,0);card.offsetMin=new Vector2(index*width,4);card.offsetMax=new Vector2(index*width+width-10,-4);
         }
