@@ -809,6 +809,7 @@ namespace CardGame.UI
         {
             float width=.97f/slots,x=.015f+index*width;
             var button=ArcaneMainMenu.Action(name,parent,"",x,.045f,x+width-.008f,.955f,action);
+            TrioHover.Bind(button.gameObject,()=>{if(selectedAttacker<0&&ChosenCard==null)ShowCardDetail(card,hp);});
             if(ArcaneMobile.Enabled)ArcaneMobile.CardPosition(parent,button.GetComponent<RectTransform>(),index,slots);
             button.GetComponent<Image>().color=selected?new Color(1f,.88f,.62f):Color.white;
             var rect=button.transform;var art=ArcaneMainMenu.Box("Portrait",rect,.06f,.42f,.94f,.95f,Color.white).GetComponent<Image>();

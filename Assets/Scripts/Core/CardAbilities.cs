@@ -125,6 +125,20 @@ namespace CardGame.Core
             }
         }
 
+        /// <summary>One short sentence for the 3v3 mode.</summary>
+        public static string TrioHint(CardAbility ability)
+        {
+            switch (ability)
+            {
+                case CardAbility.Taunt: return "Savunurken rakip önce ona saldırmak zorunda; arkadaşlarını korur.";
+                case CardAbility.Charge: return "Maçtaki ilk saldırısı iki kat vurur.";
+                case CardAbility.Shield: return "Bariyerle başlar: aldığı ilk vuruşu yok sayar.";
+                case CardAbility.Venom: return $"Vurduğu kart zehirlenir ve sırası gelince {TrioMatch.PoisonDamage} can kaybeder.";
+                case CardAbility.Lifesteal: return $"Verdiği hasarın %{TrioMatch.LifestealPercent}'i kadar can kazanır.";
+                default: return "";
+            }
+        }
+
         /// <summary>One short sentence for the multi-card table.</summary>
         public static string TableHint(CardAbility ability)
         {

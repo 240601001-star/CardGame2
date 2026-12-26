@@ -47,15 +47,24 @@ namespace CardGame.UI
             if(ArcaneMobile.Enabled){var online=developer.transform.Find("OnlineButton");if(online!=null)online.gameObject.SetActive(false);}
             ShowModes();
         }
-        /// <summary>Two equal choices: the quick duel and the full table.</summary>
+        /// <summary>Three equal choices: the quick duel, the tactical 3v3 and the full table.</summary>
         private void BuildModes()
         {
-            if(modes.transform.Find("LocalDuel") is RectTransform local)Rect(local,.075f,.455f,.925f,.80f);
-            var box=Box("MultiCardMode",modes.transform,.075f,.075f,.925f,.42f,Panel);
-            Label("MultiHeading",box,"ÇOKLU KART",.06f,.68f,.94f,.92f,25,Gold);
-            Label("MultiSummary",box,"Kendi 20 kartlık desten\nMana • Yetenekler • Masa savaşı",.06f,.36f,.94f,.68f,18,Color.white);
+            if(modes.transform.Find("LocalDuel") is RectTransform local)Rect(local,.075f,.565f,.925f,.80f);
+            // Same inner layout as the two boxes below.
+            var heading=modes.transform.Find("LocalDuel/LocalHeading") as RectTransform;if(heading!=null)Rect(heading,.06f,.68f,.94f,.93f);
+            var summary=modes.transform.Find("LocalDuel/LocalHelp") as RectTransform;
+            if(summary!=null){Rect(summary,.06f,.42f,.94f,.66f);summary.GetComponent<TMP_Text>().text="Tek kart • Gizli taktikler • Beş raund";}
+            if(localButton.transform.parent.name=="LocalDuel")Rect(localButton.GetComponent<RectTransform>(),.10f,.10f,.90f,.41f);
+            var trio=Box("TrioMode",modes.transform,.075f,.32f,.925f,.555f,Panel);
+            Label("TrioHeading",trio,"ÜÇE ÜÇ",.06f,.68f,.94f,.93f,25,Gold);
+            Label("TrioSummary",trio,"3 kart • Her karta emir ver • Uzaktan oynanabilir",.06f,.42f,.94f,.66f,18,Color.white);
+            Action("PlayTrioButton",trio,"TAKIMINI KUR",.10f,.10f,.90f,.41f,()=>{ArcaneTestMode.ResetForPhysicalPlay();Load(TrioTable.SceneName);});
+            var box=Box("MultiCardMode",modes.transform,.075f,.075f,.925f,.31f,Panel);
+            Label("MultiHeading",box,"ÇOKLU KART",.06f,.68f,.94f,.93f,25,Gold);
+            Label("MultiSummary",box,"Kendi 20 kartlık desten • Mana • Masa savaşı",.06f,.42f,.94f,.66f,18,Color.white);
             var help=modes.transform.Find("MultiHelp");if(help!=null)help.gameObject.SetActive(false);
-            multiButton.transform.SetParent(box,false);Rect(multiButton.GetComponent<RectTransform>(),.10f,.08f,.90f,.31f);
+            multiButton.transform.SetParent(box,false);Rect(multiButton.GetComponent<RectTransform>(),.10f,.10f,.90f,.41f);
             multiButton.GetComponentInChildren<TMP_Text>(true).text="MASAYI KUR";
         }
         /// <summary>Tests and experiments stay reachable without competing with the real game modes.</summary>

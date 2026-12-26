@@ -69,10 +69,10 @@ namespace CardGame.Editor
                 PlayerSettings.SetApplicationIdentifier(target,"com.arcaneduel.physicaltest");PlayerSettings.SetScriptingBackend(target,ScriptingImplementation.IL2CPP);PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel26;
                 PlayerSettings.defaultInterfaceOrientation=UIOrientation.AutoRotation;PlayerSettings.allowedAutorotateToPortrait=PlayerSettings.allowedAutorotateToPortraitUpsideDown=false;PlayerSettings.allowedAutorotateToLandscapeLeft=PlayerSettings.allowedAutorotateToLandscapeRight=true;
                 EditorUserBuildSettings.buildAppBundle=false;EditorUserBuildSettings.exportAsGoogleAndroidProject=false;
-                var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{"Assets/Scenes/MainMenu.unity","Assets/Scenes/SampleScene.unity","Assets/Scenes/MultiCardScene.unity"},locationPathName=output,target=BuildTarget.Android,options=BuildOptions.Development});
+                var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{"Assets/Scenes/MainMenu.unity","Assets/Scenes/SampleScene.unity","Assets/Scenes/MultiCardScene.unity","Assets/Scenes/TrioScene.unity"},locationPathName=output,target=BuildTarget.Android,options=BuildOptions.Development});
                 if(report.summary.result!=BuildResult.Succeeded)throw new InvalidOperationException("APK oluşturulamadı: "+report.summary.result);
                 WriteReceipt(output);
-                Debug.Log("Fiziksel test APK: "+output+". İki telefon arasında maç henüz bağlı değil.");
+                Debug.Log("Fiziksel test APK: "+output+".");
             }finally{
                 PlayerSettings.SetApplicationIdentifier(target,id);PlayerSettings.SetScriptingBackend(target,backend);PlayerSettings.Android.targetArchitectures=arch;PlayerSettings.Android.minSdkVersion=min;
                 PlayerSettings.defaultInterfaceOrientation=orientation;PlayerSettings.allowedAutorotateToPortrait=portrait;PlayerSettings.allowedAutorotateToPortraitUpsideDown=up;PlayerSettings.allowedAutorotateToLandscapeLeft=left;PlayerSettings.allowedAutorotateToLandscapeRight=right;
