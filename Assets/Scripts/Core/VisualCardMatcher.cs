@@ -100,6 +100,8 @@ namespace CardGame.Core
         private readonly float[] fineLum = new float[Columns * Rows];
         private readonly float[] fineRG = new float[Columns * Rows];
         private readonly float[] fineYB = new float[Columns * Rows];
+        // Every card and its mirror image back to back: the quick look and the full description.
+        private readonly float[] glances = new float[100 * CoarseLength], details = new float[100 * Length], scores = new float[100];
         private readonly float[] fineScores = new float[50];
         private readonly bool[] fineMirrored = new bool[50];
         private readonly float[] fineOffX = new float[50];
@@ -173,6 +175,8 @@ namespace CardGame.Core
                 featuresMirror = fineMirrorCopy,
                 coarseMirror = coarseMirrorCopy
             });
+            GlanceOf(fineCopy).CopyTo(glances, (templates.Count * 2 - 2) * CoarseLength); GlanceOf(fineMirrorCopy).CopyTo(glances, (templates.Count * 2 - 1) * CoarseLength);
+            fineCopy.CopyTo(details, (templates.Count * 2 - 2) * Length); fineMirrorCopy.CopyTo(details, (templates.Count * 2 - 1) * Length);
         }
 
         /// <summary>Loads the shipped 50-card template bank from Resources/Data/VisualCardTemplates.</summary>
@@ -382,6 +386,102 @@ namespace CardGame.Core
                 : Decide(templates[bestIdx].id, best, second, bestMir, 0, 0);
         }
 
+        /// <summary>How much the picture inside this place looks like any of the cards; a quick look only.</summary>
+        public float Glance(VisualCardFrame frame, VisualCardFinder.Pose pose, float aspect, out int card, out bool mirrored)
+        {
+            card = -1; mirrored = false; float best = -2f;
+            if (!SampleAt(frame, pose, aspect, Columns, Rows, fineLum, fineRG, fineYB)) return best;
+            Pool(fineLum, coarseLum); Pool(fineRG, coarseRG); Pool(fineYB, coarseYB);
+            if (!Normalize(CoarseColumns, CoarseRows, coarseObs, coarseLum, coarseRG, coarseYB)) return best;
+            VisualCardKernel.Compare(coarseObs, glances, templates.Count * 2, scores);
+            for (int t = 0; t < templates.Count; t++)
+            {
+                float a = scores[t * 2], b = scores[t * 2 + 1];
+                if (a > best) { best = a; card = t; mirrored = false; }
+                if (b > best) { best = b; card = t; mirrored = true; }
+            }
+            return best;
+        }
+        /// <summary>Slides a rough place onto the card it resembles, then compares it with every card in full detail.</summary>
+        public Result Examine(VisualCardFrame frame, ref VisualCardFinder.Pose pose, float aspect)
+        {
+            if (templates.Count < 2) return InvalidResult(Rejection.NotEnoughTemplates);
+            int card; bool mirrored;
+            float now = Glance(frame, pose, aspect, out card, out mirrored), move = .05f, grow = .05f, turn = 4f;
+            for (int round = 0; round < 3; round++, move *= .5f, grow *= .5f, turn *= .5f)
+                for (int axis = 0; axis < 4; axis++) for (int dir = -1; dir <= 1; dir += 2)
+                {
+                    var next = Step(pose, axis, dir, move, grow, turn); float s = Glance(frame, next, aspect, out int c, out bool m);
+                    if (s > now) { now = s; pose = next; card = c; mirrored = m; break; }
+                }
+            if (now < .45f) return InvalidResult(Rejection.TooDifferent);
+            Slide(frame, ref pose, aspect, mirrored ? templates[card].featuresMirror : templates[card].features, Columns, Rows, fineObs, fineLum, fineRG, fineYB, .03f, .04f, 3f, 2);
+            if (!DescribeAt(frame, pose, aspect, Columns, Rows, fineObs, fineLum, fineRG, fineYB)) return InvalidResult(Rejection.LowContrast);
+            VisualCardKernel.Compare(fineObs, details, templates.Count * 2, scores);
+            float best = -2f, second = -2f; int index = -1; bool flipped = false;
+            for (int t = 0; t < templates.Count; t++)
+            {
+                float a = scores[t * 2], b = scores[t * 2 + 1], s = Math.Max(a, b);
+                if (s > best) { second = best; best = s; index = t; flipped = b > a; } else if (s > second) second = s;
+            }
+            return Decide(templates[index].id, best, second, flipped, 0, 0);
+        }
+        private static VisualCardFinder.Pose Step(VisualCardFinder.Pose pose, int axis, int dir, float move, float grow, float turn)
+        {
+            if (axis == 0) pose.X += dir * move * pose.Height; else if (axis == 1) pose.Y += dir * move * pose.Height; else if (axis == 2) pose.Height *= 1 + dir * grow; else pose.Degrees += dir * turn;
+            return pose;
+        }
+        private static void Pool(float[] fine, float[] coarse)
+        {
+            for (int y = 0; y < CoarseRows; y++) for (int x = 0; x < CoarseColumns; x++)
+            {
+                int i = y * 2 * Columns + x * 2; coarse[y * CoarseColumns + x] = (fine[i] + fine[i + 1] + fine[i + Columns] + fine[i + Columns + 1]) * .25f;
+            }
+        }
+        /// <summary>The same averaged look, rebuilt from a stored card description.</summary>
+        private static float[] GlanceOf(float[] fine)
+        {
+            var lum = new float[Columns * Rows]; var rg = new float[lum.Length]; var yb = new float[lum.Length]; double square = 0;
+            for (int i = 0; i < lum.Length; i++) { lum[i] = fine[i * Channels]; rg[i] = fine[i * Channels + 3]; yb[i] = fine[i * Channels + 4]; square += lum[i] * lum[i]; }
+            // Stored brightness had a spread of one before the whole description was scaled; colour is undone with the same scale.
+            float scale = (float)(1 / Math.Sqrt(square / lum.Length)), color = scale / (2.2f * WeightColor);
+            for (int i = 0; i < lum.Length; i++) { lum[i] *= scale * 50f; rg[i] *= color; yb[i] *= color; }
+            var l = new float[CoarseColumns * CoarseRows]; var a = new float[l.Length]; var b = new float[l.Length]; var result = new float[CoarseLength];
+            Pool(lum, l); Pool(rg, a); Pool(yb, b);
+            // The stored colour already lost 45% of its mean; give it back so both sides lose it once.
+            Restore(a); Restore(b); Normalize(CoarseColumns, CoarseRows, result, l, a, b); return result;
+        }
+        private static void Restore(float[] v) { float mean = 0; foreach (float x in v) mean += x; mean /= v.Length; for (int i = 0; i < v.Length; i++) v[i] += mean * (.45f / .55f); }
+        private static void Slide(VisualCardFrame frame, ref VisualCardFinder.Pose pose, float aspect, float[] goal,
+            int cols, int rows, float[] obs, float[] lum, float[] rg, float[] yb, float move, float grow, float turn, int rounds)
+        {
+            float now = DescribeAt(frame, pose, aspect, cols, rows, obs, lum, rg, yb) ? Dot(obs, goal) : -2f;
+            for (int round = 0; round < rounds; round++)
+            {
+                bool moved = false;
+                for (int axis = 0; axis < 4; axis++) for (int dir = -1; dir <= 1; dir += 2)
+                {
+                    var next = Step(pose, axis, dir, move, grow, turn);
+                    if (!DescribeAt(frame, next, aspect, cols, rows, obs, lum, rg, yb)) continue;
+                    float s = Dot(obs, goal); if (s > now) { now = s; pose = next; moved = true; break; }
+                }
+                if (!moved || round > 0) { move *= .5f; grow *= .5f; turn *= .5f; }
+            }
+        }
+        private static bool DescribeAt(VisualCardFrame frame, VisualCardFinder.Pose pose, float aspect,
+            int cols, int rows, float[] dst, float[] lumBuf, float[] rgBuf, float[] ybBuf)
+        {
+            return SampleAt(frame, pose, aspect, cols, rows, lumBuf, rgBuf, ybBuf) && Normalize(cols, rows, dst, lumBuf, rgBuf, ybBuf);
+        }
+        private static bool SampleAt(VisualCardFrame frame, VisualCardFinder.Pose pose, float aspect, int cols, int rows, float[] lumBuf, float[] rgBuf, float[] ybBuf)
+        {
+            double a = pose.Degrees * Math.PI / 180; int level = 0, unit = frame.Unit; while (level < VisualCardFrame.Levels - 1 && pose.Height * unit > 200) { unit >>= 1; level++; }
+            float h = pose.Height * unit, w = h * aspect;
+            VisualCardKernel.Sample(frame, level, pose.X * unit, pose.Y * unit, (float)Math.Cos(a), (float)Math.Sin(a), (CropU0 - .5f) * w, (CropV0 - .5f) * h,
+                CropUW / cols * .5f * w, CropVH / rows * .5f * h, cols, rows, lumBuf, rgBuf, ybBuf);
+            return true;
+        }
+
         public Result Match(float[] features, bool checkMirror = false)
         {
             var result = InvalidResult(Rejection.InvalidInput);
@@ -515,6 +615,8 @@ namespace CardGame.Core
             return bestIdx >= 0;
         }
 
+        /// <summary>Stricter than Accepted, because a whole-picture search compares many wrong places too.</summary>
+        public static bool IsConvincing(Result result) => result.NearestID >= 0 && result.Similarity >= .68f && result.Margin >= .16f;
         private static Result Decide(int nearestId, float best, float second, bool mirrored, float offX, float offY)
         {
             float margin = nearestId < 0 ? 0f : best - second;
@@ -580,7 +682,6 @@ namespace CardGame.Core
             float dx, float dy, float scale, float degrees,
             int cols, int rows, int sub, float[] dst, float[] lumBuf, float[] rgBuf, float[] ybBuf)
         {
-            int cells = cols * rows;
             float invS = 1f / (sub * sub);
             double rad = degrees * Math.PI / 180.0;
             float cos = (float)Math.Cos(rad), sin = (float)Math.Sin(rad);
@@ -594,7 +695,6 @@ namespace CardGame.Core
             float vBase = CropV0 - 0.5f + dvSub * 0.5f;
             int maxX = width - 1, maxY = height - 1;
 
-            double meanL = 0, sqL = 0, meanRG = 0, meanYB = 0;
             int cellIdx = 0;
             for (int r = 0; r < rows; r++)
             {
@@ -625,11 +725,16 @@ namespace CardGame.Core
                     float rg = (rf - gf) / denom;
                     float yb = (0.5f * (rf + gf) - bf) / denom;
                     lumBuf[cellIdx] = lum; rgBuf[cellIdx] = rg; ybBuf[cellIdx] = yb;
-                    meanL += lum; sqL += lum * lum;
-                    meanRG += rg; meanYB += yb;
                     cellIdx++;
                 }
             }
+            return Normalize(cols, rows, dst, lumBuf, rgBuf, ybBuf);
+        }
+
+        private static bool Normalize(int cols, int rows, float[] dst, float[] lumBuf, float[] rgBuf, float[] ybBuf)
+        {
+            int cells = cols * rows; double meanL = 0, sqL = 0, meanRG = 0, meanYB = 0;
+            for (int i = 0; i < cells; i++) { meanL += lumBuf[i]; sqL += lumBuf[i] * lumBuf[i]; meanRG += rgBuf[i]; meanYB += ybBuf[i]; }
 
             meanL /= cells;
             double stdL = Math.Sqrt(Math.Max(0.0, sqL / cells - meanL * meanL));

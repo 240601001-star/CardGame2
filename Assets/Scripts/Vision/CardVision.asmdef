@@ -1,0 +1,7 @@
+{
+    "name": "CardVision",
+    "rootNamespace": "CardGame.Core",
+    "references": ["Unity.Burst"],
+    "allowUnsafeCode": true,
+    "autoReferenced": true
+}

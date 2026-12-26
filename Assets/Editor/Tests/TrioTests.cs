@@ -159,6 +159,71 @@ namespace CardGame.Tests
             mover.SubmitPlan(Plan(F, F, F)); other.Concede(); Pump(a, b);
             Assert.AreEqual("", a.Error + b.Error); Assert.AreEqual(mover.Side, a.Match.Winner); Assert.AreEqual(mover.Side, b.Match.Winner);
         }
+        private static byte[] Jpeg(int width, int height, int length)
+        {
+            var data = new byte[length]; new System.Random(1).NextBytes(data);
+            new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 11, 8, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width }.CopyTo(data, 0); return data;
+        }
+        [Test]
+        public void Picture_SurvivesLossAndRefusesTraps()
+        {
+            var picture = Jpeg(320, 180, 5400); var collector = new TrioPicture.Collector(); byte[] result = null;
+            for (int i = 5; i >= 0; i--) collector.Add(TrioPicture.Piece(picture, 7, i), out result);
+            CollectionAssert.AreEqual(picture, result, "pieces may arrive in any order");
+            for (int i = 0; i < 5; i++) Assert.IsFalse(collector.Add(TrioPicture.Piece(picture, 8, i), out _), "one piece is missing");
+            for (int i = 0; i < 6; i++) collector.Add(TrioPicture.Piece(picture, 9, i), out result);
+            CollectionAssert.AreEqual(picture, result); Assert.IsFalse(collector.Add(TrioPicture.Piece(picture, 8, 5), out _), "too late");
+            Assert.IsTrue(TrioPicture.IsAcceptable(picture)); Assert.IsFalse(TrioPicture.IsAcceptable(Jpeg(20000, 20000, 5400)));
+            Assert.IsFalse(TrioPicture.IsAcceptable(Jpeg(320, 180, 40000))); Assert.IsFalse(TrioPicture.IsAcceptable(new byte[5400]));
+            var random = new System.Random(2); for (int i = 0; i < 2000; i++) { var junk = new byte[random.Next(0, 1200)]; random.NextBytes(junk); if (junk.Length > 0) junk[0] = 0x56; collector.Add(junk, out _); TrioPicture.IsAcceptable(junk); }
+        }
+        [Test]
+        public void Picture_FlowsOnlyDuringTheMatch()
+        {
+            var (a, b, _, _) = Connect(); var picture = Jpeg(320, 180, 5400);
+            a.SendPicture(picture); Pump(a, b); Assert.IsFalse(b.TryReceivePicture(out _), "would show the cards being chosen");
+            a.SubmitTeam(Team(0, 1, 2)); b.SubmitTeam(Team(4, 5, 8)); Pump(a, b);
+            a.SendPicture(picture); Pump(a, b); Assert.IsTrue(b.TryReceivePicture(out var got)); Assert.AreEqual(picture, got); Assert.IsFalse(b.TryReceivePicture(out _));
+        }
+        [Test]
+        public void CardTurn_GivesOneOrderPerWayUp()
+        {
+            var gate = new CardTurnGate(); float now = 0; CardTurnGate.Turn turn = default;
+            int Hold(int id, float degrees, float seconds) { int count = 0; for (float end = now + seconds; now < end; now += .033f) if (gate.Observe(id, degrees, now, true, out var t)) { count++; turn = t; } return count; }
+            void Empty(float seconds) { for (float end = now + seconds; now < end; now += .033f) gate.Frame(0, now); }
+            Assert.AreEqual(0, Hold(3, 0, .5f), "a card already in view waits"); Empty(.2f);
+            Assert.AreEqual(1, Hold(3, 8, .5f)); Assert.AreEqual(CardTurnGate.Turn.Upright, turn);
+            Assert.AreEqual(0, Hold(3, 90, .2f), "pulled away sideways"); Empty(.2f);
+            Assert.AreEqual(1, Hold(3, 265, .6f)); Assert.AreEqual(CardTurnGate.Turn.Sideways, turn);
+            Assert.AreEqual(1, Hold(3, 184, .6f), "turned without leaving"); Assert.AreEqual(CardTurnGate.Turn.UpsideDown, turn);
+            Assert.AreEqual(1, Hold(9, 2, .3f), "another card follows at once"); Assert.AreEqual(0, Hold(9, 45, 1f), "neither way");
+        }
+        [Test]
+        public void Reader_FindsCoveredTurnedAndDarkCards()
+        {
+            Assert.IsTrue(VisualCardMatcher.TryLoadDefaultBank(out var matcher, out float aspect, out string error), error);
+            const int W = 1280, H = 720; var pixels = new Color32[W * H]; var locator = new VisualCardLocator(); var found = new List<VisualCardLocator.Detection>(); int right = 0, tries = 0;
+            foreach (int id in new[] { 2, 11, 23, 37, 44 })
+            {
+                var face = new Texture2D(2, 2); face.LoadImage(System.IO.File.ReadAllBytes("Assets/CardFaces/" + id.ToString("00") + "_ArcaneDuel.png")); var art = face.GetPixels32(); int fw = face.width, fh = face.height; UnityEngine.Object.DestroyImmediate(face);
+                foreach (float degrees in new[] { 5f, 92f, 178f }) foreach (float light in new[] { 1f, .25f })
+                {
+                    double a = degrees * Math.PI / 180; float cos = (float)Math.Cos(a), sin = (float)Math.Sin(a), h = 380, w = h * fw / fh; var random = new System.Random(id);
+                    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+                    {
+                        float dx = x - 700, dy = 340 - y, u = (cos * dx + sin * dy) / w + .5f, v = (-sin * dx + cos * dy) / h + .5f; Color32 c = (x / 160 + y / 120) % 2 == 0 ? new Color32(150, 130, 110, 255) : new Color32(95, 110, 125, 255);
+                        if (u >= 0 && u < 1 && v >= 0 && v < 1) c = art[(int)((1 - v) * (fh - 1)) * fw + (int)(u * fw)];
+                        if (v > .78f && v < 1.5f && (Math.Abs(u - .3f) < .09f || Math.Abs(u - .7f) < .09f)) c = new Color32(205, 155, 125, 255); // two fingers over the edge
+                        int n = random.Next(-4, 5); byte Q(byte k) => (byte)Math.Max(0, Math.Min(255, k * light + n)); pixels[y * W + x] = new Color32(Q(c.r), Q(c.g), Q(c.b), 255);
+                    }
+                    locator.Reset(); for (int frame = 0; frame < 2 && (frame == 0 || found.Count == 0); frame++) locator.DetectInFrame(pixels, W, H, false, 0, aspect, matcher, false, found);
+                    tries++;
+                    if (found.Count == 0) continue;
+                    Assert.AreEqual(1, found.Count); Assert.AreEqual(id, found[0].ID, "a wrong card is worse than none"); Assert.Less(Math.Abs(Mathf.DeltaAngle(found[0].Degrees, degrees)), 12f); right++;
+                }
+            }
+            Assert.GreaterOrEqual(right, tries * 9 / 10, right + " / " + tries);
+        }
         [Test]
         public void Transport_CarriesMessagesInOrder()
         {
@@ -170,6 +235,9 @@ namespace CardGame.Tests
                 for (int i = 0; i < 20; i++) guest.Send("M" + i);
                 var got = new List<string>(); Wait(() => { while (host.TryReceive(out var m)) got.Add(m); return got.Count == 20; });
                 CollectionAssert.AreEqual(Enumerable.Range(0, 20).Select(i => "M" + i), got);
+                var picture = Jpeg(320, 180, 7300); byte[] seen = null;
+                for (int i = 0; i < 5 && seen == null; i++) { host.SendPicture(picture); Wait(() => guest.TryReceivePicture(out seen)); }
+                CollectionAssert.AreEqual(picture, seen);
                 host.Send("BYE"); host.Dispose(); Wait(() => guest.Error.Length > 0);
                 Assert.IsNotEmpty(guest.Error);
             }

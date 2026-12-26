@@ -13,7 +13,8 @@ namespace CardGame.Online
     /// Plays one TrioMatch on two devices. Neither side is trusted: both run the same rules, check every
     /// message and compare fingerprints. Teams are exchanged as a sealed hash first and opened afterwards,
     /// so nobody can choose their cards after seeing the other team.
-    /// Only card numbers and orders are sent; never names, camera pictures or device data.
+    /// Only card numbers and orders are sent, never names or device data. Camera pictures are sent only if the
+    /// player shares them, and never while teams are being chosen, because they would show the cards.
     /// </summary>
     public sealed class TrioOnline : IDisposable
     {
@@ -54,6 +55,10 @@ namespace CardGame.Online
             while (State != Phase.Failed && link.TryReceive(out var message)) Handle(message);
             if (State != Phase.Failed && link.Error.Length > 0) Fail(link.Error);
         }
+        /// <summary>Pictures flow only during a match, in both directions.</summary>
+        public bool PicturesAllowed => State == Phase.Playing;
+        public void SendPicture(byte[] jpeg) { if (PicturesAllowed) link.SendPicture(jpeg); }
+        public bool TryReceivePicture(out byte[] jpeg) => link.TryReceivePicture(out jpeg) && PicturesAllowed;
         public bool SubmitTeam(IReadOnlyList<CardData> team)
         {
             if (State != Phase.Picking || !TrioMatch.IsValidTeam(team)) return false;

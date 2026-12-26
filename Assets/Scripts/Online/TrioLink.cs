@@ -14,6 +14,12 @@ namespace CardGame.Online
         public string Error { get; protected set; } = "";
         public abstract void Send(string message);
         public abstract void Poll();
+        /// <summary>Best effort: a picture may never arrive, and never holds up messages.</summary>
+        public abstract void SendPicture(byte[] jpeg);
+        private byte[] picture;
+        protected void ReceivePicture(byte[] data) { if (TrioPicture.IsAcceptable(data)) picture = data; }
+        /// <summary>The newest picture that has not been taken yet.</summary>
+        public bool TryReceivePicture(out byte[] jpeg) { jpeg = picture; picture = null; return jpeg != null; }
         public bool TryReceive(out string message)
         {
             message = Received.Count > 0 ? Received.Dequeue() : null;
@@ -34,6 +40,7 @@ namespace CardGame.Online
         }
         public override void Send(string message) { if (Connected) other.Received.Enqueue(Tamper == null ? message : Tamper(message)); }
         public override void Poll() { }
+        public override void SendPicture(byte[] jpeg) { if (Connected) other.ReceivePicture(jpeg); }
         public override void Dispose()
         {
             if (!Connected) return;

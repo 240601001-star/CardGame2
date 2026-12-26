@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 using CardGame.Data;
@@ -47,9 +48,18 @@ namespace CardGame.Core
         public bool VisualExperimentOnly { get; set; }
         public bool UseVisualRecognition { get => useVisualRecognition; set => useVisualRecognition = value; }
         public event Action<Color32[], int, int, bool, int> OnColorFrameReady;
+        /// <summary>While on, a small upright JPEG of the camera is delivered about eight times a second.</summary>
+        public bool SharePictures { get; set; }
+        public event Action<byte[]> OnPicture;
+        private const float PictureInterval = .125f;
+        private const int PictureLevel = 1, PictureQuality = 45;
+        private float _nextPicture;
+        private byte[] _picture, _pictureRows;
         private readonly List<int> frameIDs = new List<int>();
         public bool IsCameraRunning => _webCamTex != null && _webCamTex.isPlaying;
         public int DetectedMarkerID { get; private set; } = -1;
+        /// <summary>How far the visible card is turned clockwise on screen; 0 is upright. Marker mode always reports 0.</summary>
+        public float DetectedDegrees { get; private set; }
         public string ValidationStatus { get; private set; } = "Waiting for camera";
         public string LastError { get; private set; } = "";
         public float LastAnalysisTime { get; private set; } = -1;
@@ -76,6 +86,14 @@ namespace CardGame.Core
         private VisualCardMatcher _visualMatcher;
         private float _visualCardAspect = 0.71607316f;
         private bool _visualInitAttempted;
+        // Reading runs beside the game; at most one picture at a time, results are delivered in Update.
+        private Task _reading;
+        private int _generation, _readingGeneration, _readW, _readH;
+        private bool _readingBulk;
+        private const float MissTolerance = .15f, DoubtWindow = .3f;
+        private int _doubtfulID = -1;
+        private float _doubtfulAt, _lastSeenAt;
+        private Vector2 _lastPosition;
 
         private bool permissionBusy, paused, started;
         private float nextMobileAnalysis;
@@ -160,7 +178,7 @@ namespace CardGame.Core
 
         private void ReleaseMobileCamera()
         {
-            InvalidateDetection(); LastAnalysisTime = -1;
+            InvalidateDetection(); LastAnalysisTime = -1; _generation++;
             if (_webCamTex == null) return;
             if (_webCamTex.isPlaying) _webCamTex.Stop();
             Destroy(_webCamTex); _webCamTex = null;
@@ -172,11 +190,11 @@ namespace CardGame.Core
             try
             {
                 WebCamDevice[] devices = WebCamTexture.devices;
-                if (devices.Length == 0) { SetError("No webcam device found."); return; }
+                if (devices.Length == 0) { SetError("Kamera bulunamadı."); return; }
                 var names = new string[devices.Length]; var fronts = new bool[devices.Length];
                 for (int i = 0; i < devices.Length; i++) { names[i] = devices[i].name; fronts[i] = devices[i].isFrontFacing; }
                 int selected = PhysicalCameraPolicy.Select(names, fronts, requestedDeviceName, CardGame.UI.ArcaneMobile.Enabled);
-                if (selected < 0) { SetError("Requested webcam was not found: " + requestedDeviceName); return; }
+                if (selected < 0) selected = PhysicalCameraPolicy.Select(names, fronts, "", CardGame.UI.ArcaneMobile.Enabled); // the saved camera is unplugged
                 string device = devices[selected].name;
                 _webCamTex = new WebCamTexture(device, requestedWidth, requestedHeight, requestedFPS);
                 _webCamTex.Play();
@@ -189,6 +207,7 @@ namespace CardGame.Core
         private void Update()
         {
             if (paused) return;
+            FinishReading();
             if (!IsCameraRunning)
             {
                 if (displayImage != null) displayImage.enabled = false;
@@ -232,6 +251,7 @@ namespace CardGame.Core
                 return;
             }
             _lastFreshFrame = Time.unscaledTime;
+            if (_reading != null) return; // still busy with the previous picture
             if (_frameCounter++ % (Mathf.Max(0, skipFrames) + 1) != 0) return;
             if (CardGame.UI.ArcaneMobile.Enabled)
             {
@@ -254,41 +274,90 @@ namespace CardGame.Core
             if (useVisualRecognition)
             {
                 EnsureVisualMatcher();
-                if (_visualMatcher != null)
-                {
-                    _visualLocator.DetectInFrame(_pixels, srcW, srcH, _webCamTex.videoVerticallyMirrored,
-                        _webCamTex.videoRotationAngle, _visualCardAspect, _visualMatcher,
-                        BulkRegistrationMode, _visualDetections);
-
-                    if (_visualDetections.Count > 0 || !allowArucoFallback)
-                    {
-                        LastAnalysisTime = Time.unscaledTime;
-                        frameIDs.Clear();
-                        for (int i = 0; i < _visualDetections.Count; i++) frameIDs.Add(_visualDetections[i].ID);
-                        OnMarkersFrameCompleted?.Invoke(frameIDs.AsReadOnly());
-
-                        if (_visualDetections.Count != 1)
-                        {
-                            ValidationStatus = _visualDetections.Count == 0
-                                ? "Kart bekleniyor (ArUco'suz görsel tarama)"
-                                : "Birden fazla kart: tek kart göster";
-                            InvalidateDetection();
-                            OnScanFrameCompleted?.Invoke(_visualDetections.Count);
-                            return;
-                        }
-
-                        var det = _visualDetections[0];
-                        if (DetectedMarkerID != det.ID) InvalidateDetection();
-                        DetectedMarkerID = det.ID;
-                        ValidationStatus = $"Görsel eşleşme ({(det.FromQuad ? "otomatik" : "merkez")}): skor {det.Similarity:F2}, fark {det.Margin:F2}";
-                        OnMarkerDetected?.Invoke(det.ID, det.Position);
-                        OnScanFrameCompleted?.Invoke(1);
-                        return;
-                    }
-                }
+                if (_visualMatcher != null) { StartReading(srcW, srcH); return; }
             }
 
             DetectAruco(srcW, srcH);
+        }
+
+        private void StartReading(int w, int h)
+        {
+            bool mirrored = _webCamTex.videoVerticallyMirrored, bulk = BulkRegistrationMode, fresh = _readingGeneration != _generation; int rotation = _webCamTex.videoRotationAngle;
+            _readW = w; _readH = h; _readingBulk = bulk; _readingGeneration = _generation;
+            bool picture = SharePictures && Time.unscaledTime >= _nextPicture; if (picture) _nextPicture = Time.unscaledTime + PictureInterval;
+            void Read()
+            {
+                _picture = null;
+                if (fresh) _visualLocator.Reset();
+                _visualLocator.DetectInFrame(_pixels, w, h, mirrored, rotation, _visualCardAspect, _visualMatcher, bulk, _visualDetections);
+                if (picture) _picture = EncodePicture(_visualLocator.Frame);
+            }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Read(); _reading = Task.CompletedTask; FinishReading();
+#else
+            _reading = Task.Run(Read);
+#endif
+        }
+        private byte[] EncodePicture(VisualCardFrame frame)
+        {
+            int w = frame.Widths[PictureLevel], h = frame.Heights[PictureLevel], row = w * 3; var rgb = frame.Rgb[PictureLevel];
+            if (_pictureRows == null || _pictureRows.Length != row * h) _pictureRows = new byte[row * h];
+            for (int y = 0; y < h; y++) Buffer.BlockCopy(rgb, y * row, _pictureRows, (h - 1 - y) * row, row); // the encoder starts at the bottom
+            return ImageConversion.EncodeArrayToJPG(_pictureRows, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8_SRGB, (uint)w, (uint)h, (uint)row, PictureQuality);
+        }
+        private void FinishReading()
+        {
+            if (_reading == null || !_reading.IsCompleted) return;
+            var done = _reading; _reading = null;
+            if (done.IsFaulted) { SetError(done.Exception.GetBaseException().Message); InvalidateDetection(); return; }
+            if (_readingGeneration != _generation || !IsCameraRunning) return; // belongs to a camera that was closed meanwhile
+            LastAnalysisTime = Time.unscaledTime;
+            if (_picture != null && SharePictures) OnPicture?.Invoke(_picture);
+            if (_visualDetections.Count == 0 && allowArucoFallback && _pixels.Length == _readW * _readH) { DetectAruco(_readW, _readH); return; }
+            if (_readingBulk) PublishAll(); else PublishOne();
+        }
+        private void PublishAll()
+        {
+            frameIDs.Clear();
+            for (int i = 0; i < _visualDetections.Count; i++) frameIDs.Add(_visualDetections[i].ID);
+            OnMarkersFrameCompleted?.Invoke(frameIDs.AsReadOnly());
+            if (_visualDetections.Count == 1) { Show(_visualDetections[0]); return; }
+            ValidationStatus = _visualDetections.Count == 0 ? "Kart bekleniyor" : _visualDetections.Count + " kart görünüyor";
+            InvalidateDetection(); OnScanFrameCompleted?.Invoke(_visualDetections.Count);
+        }
+        /// <summary>A doubtful card must be read twice; a card already shown survives a few missed pictures.</summary>
+        private void PublishOne()
+        {
+            float now = Time.unscaledTime; int count = _visualDetections.Count;
+            if (count == 1)
+            {
+                var card = _visualDetections[0];
+                bool known = card.ID == DetectedMarkerID || card.Certain || (card.ID == _doubtfulID && now - _doubtfulAt < DoubtWindow);
+                _doubtfulID = card.ID; _doubtfulAt = now;
+                if (known) { Report(1); Show(card); return; }
+            }
+            if (count <= 1 && DetectedMarkerID >= 0 && now - _lastSeenAt < MissTolerance)
+            {
+                Report(1); OnMarkerDetected?.Invoke(DetectedMarkerID, _lastPosition); OnScanFrameCompleted?.Invoke(1); return;
+            }
+            if (count == 1) { ValidationStatus = "Kart doğrulanıyor"; return; } // neither empty nor sure yet
+            Report(0);
+            ValidationStatus = count == 0 ? "Kart bekleniyor" : "Birden fazla kart: tek kart göster";
+            InvalidateDetection(); OnScanFrameCompleted?.Invoke(count);
+        }
+        private void Report(int shown)
+        {
+            frameIDs.Clear();
+            if (_visualDetections.Count > 0) for (int i = 0; i < _visualDetections.Count; i++) frameIDs.Add(_visualDetections[i].ID);
+            else if (shown > 0) frameIDs.Add(DetectedMarkerID);
+            OnMarkersFrameCompleted?.Invoke(frameIDs.AsReadOnly());
+        }
+        private void Show(VisualCardLocator.Detection card)
+        {
+            if (DetectedMarkerID != card.ID) InvalidateDetection();
+            DetectedMarkerID = card.ID; DetectedDegrees = card.Degrees; _lastSeenAt = Time.unscaledTime; _lastPosition = card.Position;
+            ValidationStatus = $"Kart okundu: benzerlik {card.Similarity:F2}, fark {card.Margin:F2}";
+            OnMarkerDetected?.Invoke(card.ID, card.Position); OnScanFrameCompleted?.Invoke(1);
         }
 
         private void DetectAruco(int srcW, int srcH)
@@ -319,7 +388,7 @@ namespace CardGame.Core
             }
             ArucoDetector.Detection detection = _detections[0];
             if (DetectedMarkerID != detection.ID) InvalidateDetection();
-            DetectedMarkerID = detection.ID;
+            DetectedMarkerID = detection.ID; DetectedDegrees = 0; _lastSeenAt = Time.unscaledTime;
             ValidationStatus = $"Exact dictionary match; border/margin OK; contrast {detection.Contrast:F0}/255";
             Vector2 position = new Vector2(detection.Center.X / w, 1 - detection.Center.Y / h);
             switch ((_webCamTex.videoRotationAngle % 360 + 360) % 360)

@@ -6,11 +6,13 @@ Kamera ve OpenCV ile fiziksel kartları gerçek zamanlı tanıyan etkileşimli k
 Başlamadan önce her oyuncu için [docs/hizli-basvuru.html](docs/hizli-basvuru.html) sayfasını yazdırın: mana ve yetenek kartlarda basılı değildir.
 
 ### Üçe üç (3 kart, uzaktan da oynanır)
-1. İki oyuncu da toplam gücü en fazla 12 olan 3 kart seçer (listeden ya da kameraya göstererek). Takımlar birlikte açılır.
+1. İki oyuncu da toplam gücü en fazla 12 olan 3 kart seçer (kameraya göstererek; istersen **LİSTEDEN SEÇ**). Takımlar birlikte açılır.
 2. Sırası gelen, yaşayan her kartına bir emir verir: **SALDIR** (hedef seç), **SAVUN** (rakibin turunda yarım hasar + karşılık) veya **ODAKLAN** (sonraki saldırı 2,5 kat; vurulursa bozulur).
 3. **EMİRLERİ UYGULA** ile sıra karşıya geçer. Üç kartı da düşen kaybeder. Kartın üstüne gelince yeteneği yazar.
 
-Uzaktan oynamak için biri **ODA AÇ** der, çıkan kodu gönderir; diğeri **KODLA KATIL** ile girer. Bağlantı Unity Relay üzerinden şifreli kurulur; bunun için projenin Unity Cloud panelinde Relay'in açık olması gerekir. Karşı tarafa yalnızca kart numaraları ve emirler gider, kamera görüntüsü gitmez. İki cihaz da her hamleyi kendi kurallarıyla denetler.
+Emirler kartla da verilir: kartını kameraya **dik** tutarsan saldırır, **yan** çevirirsen savunur, **ters** çevirirsen odaklanır. Düğmeler de çalışır.
+
+Uzaktan oynamak için biri **ODA AÇ** der, çıkan kodu gönderir; diğeri **KODLA KATIL** ile girer. Bağlantı Unity Relay üzerinden şifreli kurulur; bunun için projenin Unity Cloud panelinde Relay'in açık olması gerekir. Karşı tarafa kart numaraları ve emirler gider. Kamera görüntün yalnızca maç içinde **GÖRÜNTÜMÜ PAYLAŞ** dersen gider; başta kapalıdır, takım seçerken gönderilmez ve oda kapanınca yeniden kapanır. Rakibin görüntüsüne dokununca büyür. İki cihaz da her hamleyi kendi kurallarıyla denetler; ikisinde de oyunun aynı sürümü olmalıdır.
 
 ### Çoklu kart (20'şer kartlık deste)
 1. Desteleri bir kez kaydedin (kartları toplu göstermek yeterli), sonra karıştırın. Herkes 4 kart çeker.

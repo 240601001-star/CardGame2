@@ -5,10 +5,9 @@ using UnityEngine;
 namespace CardGame.Core
 {
     /// <summary>
-    /// ArUco-free full-frame physical card locator and classifier.
-    /// Locates 1 or more cards at arbitrary positions, scales, and 0-360° rotations
-    /// via fast edge-closed + Otsu quad detection, then falls back to pose-tolerant
-    /// center matching for hand-held close-up cards. Zero per-frame heap allocations.
+    /// Reads the cards in a camera picture without markers. A card seen a moment ago is checked where it was,
+    /// clear outlines are tried next, and only then the whole picture is searched for partly covered,
+    /// blurred or tilted cards. May run on any single thread; allocates nothing per picture.
     /// </summary>
     public sealed class VisualCardLocator
     {
@@ -23,6 +22,10 @@ namespace CardGame.Core
             public float Margin;
             public bool Mirrored;
             public bool FromQuad;
+            /// <summary>How far the card is turned clockwise as seen on screen; 0 is upright, range 0..360.</summary>
+            public float Degrees;
+            /// <summary>Good enough to believe from a single picture.</summary>
+            public bool Certain => Similarity >= .8f && Margin >= .3f;
         }
 
         private struct Pt
@@ -50,7 +53,21 @@ namespace CardGame.Core
         private readonly List<Quad> quads = new List<Quad>(16);
         private readonly byte[] patchRgb = new byte[VisualCardMatcher.SampleWidth * VisualCardMatcher.SampleHeight * 3];
 
-        public VisualCardMatcher.Result LastCenterResult { get; private set; }
+        private struct Look { public float Score; public VisualCardFinder.Pose Pose; }
+        private const int MostExamined = 14, MostExaminedInBulk = 40;
+        private static readonly Comparison<Look> ByScore = (a, b) => b.Score.CompareTo(a.Score);
+        private readonly VisualCardFrame frame = new VisualCardFrame();
+        private readonly VisualCardFinder finder = new VisualCardFinder();
+        private readonly List<VisualCardFinder.Pose> places = new List<VisualCardFinder.Pose>(160), taken = new List<VisualCardFinder.Pose>(32);
+        private readonly List<Look> looks = new List<Look>(320);
+        private VisualCardFinder.Pose lastPose;
+        private int lastID = -1;
+        private bool strongEdges;
+
+        /// <summary>The last picture, upright and without mirroring.</summary>
+        public VisualCardFrame Frame => frame;
+        /// <summary>Forgets where the last card was.</summary>
+        public void Reset() { lastID = -1; }
 
         /// <summary>
         /// Detects physical cards directly from a webcam Color32[] buffer without ArUco markers.
@@ -60,7 +77,7 @@ namespace CardGame.Core
             bool horizontalFlip = false)
         {
             results.Clear();
-            LastCenterResult = default;
+            taken.Clear();
             if (pixels == null || matcher == null || matcher.Count < 2 || srcW < 32 || srcH < 32) return;
             if (pixels.Length != srcW * srcH) return;
 
@@ -68,6 +85,14 @@ namespace CardGame.Core
             bool quarter = rot == 90 || rot == 270;
             int dispW = quarter ? srcH : srcW;
             int dispH = quarter ? srcW : srcH;
+
+            frame.Load(pixels, srcW, srcH, mirrored, rot, horizontalFlip);
+            if (!bulkMode && lastID >= 0)
+            {
+                var pose = lastPose; var again = matcher.Examine(frame, ref pose, cardAspect);
+                if (again.NearestID == lastID && again.Similarity >= .62f && again.Margin >= .12f) { Add(results, again, pose, false); return; }
+                lastID = -1;
+            }
 
             int lw, lh;
             if (dispW >= dispH)
@@ -113,7 +138,7 @@ namespace CardGame.Core
                 WarpQuadFromColor32(pixels, srcW, srcH, mirrored, rot, horizontalFlip, q, false, patchRgb);
                 float topL = RegionMeanLuma(patchRgb, 20, 82);
                 float botL = RegionMeanLuma(patchRgb, 98, 136);
-                bool tryFlipFirst = topL < botL;
+                bool tryFlipFirst = topL < botL, turned = tryFlipFirst;
                 if (tryFlipFirst)
                     WarpQuadFromColor32(pixels, srcW, srcH, mirrored, rot, horizontalFlip, q, true, patchRgb);
 
@@ -122,46 +147,59 @@ namespace CardGame.Core
                 {
                     WarpQuadFromColor32(pixels, srcW, srcH, mirrored, rot, horizontalFlip, q, !tryFlipFirst, patchRgb);
                     var match2 = matcher.MatchQuadPatch(patchRgb, checkMirror: true);
-                    if (match2.Similarity > match.Similarity) match = match2;
+                    if (match2.Similarity > match.Similarity) { match = match2; turned = !turned; }
                 }
 
                 if (match.Accepted && !ContainsId(results, match.ID))
                 {
-                    results.Add(new Detection
-                    {
-                        ID = match.ID,
-                        Position = new Vector2(q.CenterX, 1f - q.CenterY),
-                        Similarity = match.Similarity,
-                        Margin = match.Margin,
-                        Mirrored = match.Mirrored,
-                        FromQuad = true
-                    });
+                    float unit = Math.Min(dispW, dispH), sideX = (q.P3.X - q.P0.X + q.P2.X - q.P1.X) * .5f * dispW / unit, sideY = (q.P3.Y - q.P0.Y + q.P2.Y - q.P1.Y) * .5f * dispH / unit;
+                    var pose = new VisualCardFinder.Pose { X = q.CenterX * dispW / unit, Y = q.CenterY * dispH / unit, Height = (float)Math.Sqrt(sideX * sideX + sideY * sideY),
+                        Degrees = (float)(Math.Atan2(-sideX, sideY) * 180 / Math.PI) + (turned ? 180f : 0f) };
+                    Add(results, match, pose, true);
                 }
             }
+            if (results.Count == 0 || bulkMode) SearchEverywhere(matcher, cardAspect, bulkMode, results);
+        }
 
-            // Fallback: hand-held close-up card in the central guide region (works even if fingers cover borders!)
-            if (!bulkMode && results.Count == 0)
-            {
-                if (SampleCenterGuide(pixels, srcW, srcH, mirrored, rot, horizontalFlip, cardAspect, patchRgb))
+        private void SearchEverywhere(VisualCardMatcher matcher, float cardAspect, bool bulkMode, List<Detection> results)
+        {
+            finder.Find(frame.Rgb[0], frame.Widths[0], frame.Heights[0], cardAspect, strongEdges, places); looks.Clear(); strongEdges = !strongEdges;
+            for (int i = 0; i < places.Count; i++)
+                for (int turn = 0; turn < 2; turn++) // the outline looks the same upside down
                 {
-                    var match = matcher.MatchImage(patchRgb, checkMirror: true);
-                    LastCenterResult = match;
-                    if (match.Accepted)
-                    {
-                        float posX = Mathf.Clamp01(0.5f + match.OffsetX);
-                        float posY = Mathf.Clamp01(0.5f - match.OffsetY);
-                        results.Add(new Detection
-                        {
-                            ID = match.ID,
-                            Position = new Vector2(posX, posY),
-                            Similarity = match.Similarity,
-                            Margin = match.Margin,
-                            Mirrored = match.Mirrored,
-                            FromQuad = false
-                        });
-                    }
+                    var pose = places[i]; pose.Degrees += turn * 180f;
+                    float score = matcher.Glance(frame, pose, cardAspect, out _, out _); if (score > .4f) looks.Add(new Look { Score = score, Pose = pose });
                 }
+            looks.Sort(ByScore);
+            var best = default(VisualCardMatcher.Result); var bestPose = default(VisualCardFinder.Pose); int most = Math.Min(looks.Count, bulkMode ? MostExaminedInBulk : MostExamined);
+            for (int i = 0; i < most; i++)
+            {
+                var pose = looks[i].Pose; if (Overlaps(pose)) continue;
+                var match = matcher.Examine(frame, ref pose, cardAspect);
+                if (!VisualCardMatcher.IsConvincing(match)) continue;
+                if (bulkMode) { if (!Overlaps(pose) && !ContainsId(results, match.ID)) Add(results, match, pose, false); continue; }
+                if (match.Similarity <= best.Similarity) continue;
+                best = match; bestPose = pose; if (match.Similarity > .8f && match.Margin > .3f) break;
             }
+            if (!bulkMode && best.Similarity > 0) Add(results, best, bestPose, false);
+        }
+        private bool Overlaps(VisualCardFinder.Pose pose)
+        {
+            for (int i = 0; i < taken.Count; i++)
+            {
+                float dx = taken[i].X - pose.X, dy = taken[i].Y - pose.Y, reach = .4f * taken[i].Height; if (dx * dx + dy * dy < reach * reach) return true;
+            }
+            return false;
+        }
+        private void Add(List<Detection> results, VisualCardMatcher.Result match, VisualCardFinder.Pose pose, bool outline)
+        {
+            float unit = frame.Unit; taken.Add(pose); lastPose = pose; lastID = match.NearestID;
+            results.Add(new Detection
+            {
+                ID = match.NearestID, Similarity = match.Similarity, Margin = match.Margin, Mirrored = match.Mirrored, FromQuad = outline,
+                Position = new Vector2(Mathf.Clamp01(pose.X * unit / frame.Widths[0]), Mathf.Clamp01(1f - pose.Y * unit / frame.Heights[0])),
+                Degrees = (pose.Degrees % 360f + 360f) % 360f
+            });
         }
 
         private void EnsureBuffers(int count)
@@ -198,42 +236,6 @@ namespace CardGame.Core
                     histogram[l]++;
                 }
             }
-        }
-
-        private static bool SampleCenterGuide(Color32[] pixels, int srcW, int srcH, bool mirrored, int rot,
-            bool horizontalFlip, float cardAspect, byte[] dstRgb)
-        {
-            if (cardAspect < 0.3f || cardAspect > 1.2f) cardAspect = 0.71607316f;
-            bool quarter = rot == 90 || rot == 270;
-            int dw = quarter ? srcH : srcW;
-            int dh = quarter ? srcW : srcH;
-            float ch = dh * 0.84f;
-            float cw = ch * cardAspect;
-            if (cw > dw * 0.84f) { cw = dw * 0.84f; ch = cw / cardAspect; }
-            float ox = (dw - cw) * 0.5f;
-            float oy = (dh - ch) * 0.5f;
-
-            int maxX = srcW - 1, maxY = srcH - 1;
-            int dst = 0;
-            const int rw = VisualCardMatcher.SampleWidth, rh = VisualCardMatcher.SampleHeight;
-            for (int y = 0; y < rh; y++)
-            {
-                float v = (oy + (y + 0.5f) * ch / rh) / dh;
-                for (int x = 0; x < rw; x++)
-                {
-                    float u = (ox + (x + 0.5f) * cw / rw) / dw;
-                    if (horizontalFlip) u = 1f - u;
-                    MapUprightToSource(u, v, rot, out float su, out float sv);
-                    int sx = (int)(su * srcW); if (sx < 0) sx = 0; else if (sx > maxX) sx = maxX;
-                    int sy = (int)(sv * srcH); if (sy < 0) sy = 0; else if (sy > maxY) sy = maxY;
-                    int rawY = mirrored ? sy : maxY - sy;
-                    Color32 c = pixels[rawY * srcW + sx];
-                    dstRgb[dst++] = c.r;
-                    dstRgb[dst++] = c.g;
-                    dstRgb[dst++] = c.b;
-                }
-            }
-            return true;
         }
 
         private static void WarpQuadFromColor32(Color32[] pixels, int srcW, int srcH, bool mirrored, int rot,

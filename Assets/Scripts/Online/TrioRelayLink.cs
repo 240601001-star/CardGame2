@@ -21,6 +21,8 @@ namespace CardGame.Online
         private NetworkDriver driver;
         private NetworkConnection peer;
         private NetworkPipeline pipeline;
+        private readonly TrioPicture.Collector collector = new TrioPicture.Collector();
+        private ushort pictureNumber;
         private bool disposed;
         public string RoomCode { get; private set; } = "";
         private TrioRelayLink(bool host) { IsHost = host; }
@@ -84,12 +86,19 @@ namespace CardGame.Online
             }
             if (!peer.IsCreated) return;
             NetworkEvent.Type type;
-            while (!disposed && Error.Length == 0 && (type = driver.PopEventForConnection(peer, out var reader)) != NetworkEvent.Type.Empty)
+            while (!disposed && Error.Length == 0 && (type = driver.PopEventForConnection(peer, out var reader, out var pipe)) != NetworkEvent.Type.Empty)
             {
                 if (type == NetworkEvent.Type.Connect) Connected = true;
                 else if (type == NetworkEvent.Type.Disconnect) Lose(Connected ? "Rakip oyundan ayrıldı veya bağlantısı koptu." : "Odaya bağlanılamadı.");
                 else if (type == NetworkEvent.Type.Data)
                 {
+                    if (pipe != pipeline)
+                    {
+                        if (reader.Length > TrioPicture.HeaderBytes + TrioPicture.PieceBytes) continue;
+                        var piece = new byte[reader.Length]; reader.ReadBytes(piece.AsSpan());
+                        if (collector.Add(piece, out var picture)) ReceivePicture(picture);
+                        continue;
+                    }
                     if (reader.Length > MaxMessageLength + 2) { Lose("Rakipten geçersiz veri geldi."); return; }
                     string text = reader.ReadFixedString512().ToString();
                     if (reader.HasFailedReads) { Lose("Rakipten geçersiz veri geldi."); return; }
@@ -103,6 +112,17 @@ namespace CardGame.Online
             if (driver.BeginSend(pipeline, peer, out var writer) != 0) { Lose("Hamle gönderilemedi."); return; }
             writer.WriteFixedString512(new FixedString512Bytes(message));
             if (driver.EndSend(writer) < 0) Lose("Hamle gönderilemedi.");
+        }
+        public override void SendPicture(byte[] jpeg)
+        {
+            if (disposed || !Connected || Error.Length > 0 || !TrioPicture.IsAcceptable(jpeg)) return;
+            int count = TrioPicture.PieceCount(jpeg.Length); pictureNumber++;
+            for (int i = 0; i < count; i++)
+            {
+                if (driver.BeginSend(NetworkPipeline.Null, peer, out var writer) != 0) return;
+                writer.WriteBytes(TrioPicture.Piece(jpeg, pictureNumber, i).AsSpan());
+                if (driver.EndSend(writer) < 0) return;
+            }
         }
         private void Lose(string reason) { Error = reason; Connected = false; }
         public override void Dispose()

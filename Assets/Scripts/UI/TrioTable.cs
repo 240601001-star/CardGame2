@@ -30,7 +30,7 @@ namespace CardGame.UI
         private Transform canvas;
         private GameObject startPanel,pickPanel,matchPanel,sidebar,menuPanel,rulesPanel,joinPanel;
         private TMP_Text title,prompt,startStatus,pickInfo,pickPrompt;
-        private RectTransform detail,cameraBox;
+        private RectTransform detail,cameraBox,sidebarBox;
         private Button confirm,quitButton,surrender;
         private ArcaneUIFeedback feedback;
 
@@ -59,7 +59,19 @@ namespace CardGame.UI
         private Button hostButton,joinButton,copyButton,cancelRoom;
 
         private WebCamArucoManager scanner;
-        private readonly MultiCardScanGate scanGate=new MultiCardScanGate(.14f,.20f);
+        private readonly CardTurnGate scanGate=new CardTurnGate();
+        private TMP_Text cameraText;
+        private Button cameraRetry,listToggle;
+        private bool listMode;
+        private float cameraWaitingSince=-1;
+        // The other player's camera, online only
+        private RectTransform rivalBox;
+        private GameObject rivalLarge;
+        private RawImage rivalView,rivalLargeView;
+        private TMP_Text rivalText;
+        private Button share;
+        private Texture2D rivalTexture;
+        private float rivalPictureAt=-100;
         private readonly Dictionary<int,Sprite> portraits=new Dictionary<int,Sprite>();
         private readonly System.Random random=new System.Random();
 
@@ -96,21 +108,85 @@ namespace CardGame.UI
         }
 
         // ───────────────────────── Building ─────────────────────────
-        private RectTransform Layer(string name){return ArcaneMainMenu.Box(name,canvas,0,0,1,1,Color.clear);}
+        private const float FieldWidth=.962f; // leaves room for a sidebar wide enough for the cameras
+        private RectTransform Layer(string name,float width=1){return ArcaneMainMenu.Box(name,canvas,0,0,width,1,Color.clear);}
         private void BuildSidebar()
         {
-            var box=ArcaneMainMenu.Box("Controls",canvas,.80f,.02f,.98f,.92f,ArcaneMainMenu.Panel);sidebar=box.gameObject;
+            var box=ArcaneMainMenu.Box("Controls",canvas,.77f,.02f,.985f,.92f,ArcaneMainMenu.Panel);sidebar=box.gameObject;sidebarBox=box;
             cameraBox=ArcaneMainMenu.Box("CameraPreviewBox",box,.07f,.76f,.93f,.98f,Color.black);
-            var view=ArcaneMainMenu.Box("CameraViewport",cameraBox,.06f,.08f,.94f,.92f,Color.clear);
+            var view=ArcaneMainMenu.Box("CameraViewport",cameraBox,.03f,.04f,.97f,.96f,Color.clear);
             var go=new GameObject("TrioCameraPreview",typeof(RectTransform),typeof(RawImage));go.transform.SetParent(view,false);
             var preview=go.GetComponent<RawImage>();preview.raycastTarget=false;preview.enabled=false;ArcaneMainMenu.Rect(preview.rectTransform,0,0,1,1);
             var aspect=go.AddComponent<AspectRatioFitter>();aspect.aspectMode=AspectRatioFitter.AspectMode.FitInParent;aspect.aspectRatio=16f/9f;
+            var strip=ArcaneMainMenu.Box("CameraTextStrip",cameraBox,.03f,.04f,.97f,.22f,new Color(0,0,0,.72f));var stripImage=strip.GetComponent<Image>();stripImage.sprite=null;stripImage.color=new Color(0,0,0,.72f);
+            cameraText=ArcaneMainMenu.Label("CameraText",strip,"",.02f,0,.98f,1,19,Color.white);
+            cameraRetry=ArcaneMainMenu.Action("CameraRetryButton",cameraBox,"YENİDEN DENE",.25f,.40f,.75f,.62f,()=>{cameraWaitingSince=-1;scanner.RetryCamera();});
+            rivalBox=ArcaneMainMenu.Box("RivalCameraBox",box,.05f,.765f,.95f,.98f,Color.black);rivalView=RivalImage(rivalBox);
+            rivalText=ArcaneMainMenu.Label("RivalCameraText",rivalBox,"",.06f,.1f,.94f,.9f,16,Dim);
+            rivalBox.GetComponent<Image>().raycastTarget=true;rivalBox.gameObject.AddComponent<Button>().onClick.AddListener(()=>{if(rivalView.enabled){rivalLarge.transform.SetAsLastSibling();rivalLarge.SetActive(true);}});
+            share=ArcaneMainMenu.Action("ShareCameraButton",box,"",.05f,.49f,.95f,.545f,()=>SetSharing(!scanner.SharePictures));
+            listToggle=ArcaneMainMenu.Action("ListToggleButton",box,"",.07f,.02f,.93f,.135f,()=>{listMode=!listMode;Arrange();RefreshPicker();});ArcaneUIFactory.Quiet(listToggle);
+            var large=ArcaneMainMenu.Box("RivalCameraLarge",canvas,.02f,.03f,.755f,.92f,Color.black);rivalLarge=large.gameObject;rivalLargeView=RivalImage(large);
+            large.GetComponent<Image>().raycastTarget=true;large.gameObject.AddComponent<Button>().onClick.AddListener(()=>rivalLarge.SetActive(false));rivalLarge.SetActive(false);
             detail=ArcaneMainMenu.Box("CardDetail",box,.07f,.16f,.93f,.75f,Color.clear);
             confirm=ArcaneMainMenu.Action("ConfirmPlanButton",box,"EMİRLERİ UYGULA",.07f,.02f,.93f,.135f,ConfirmPlan);
             confirm.GetComponentInChildren<TMP_Text>().fontSizeMax=30;
             var cameraObject=new GameObject("TrioWebcam");cameraObject.transform.SetParent(transform,false);
             scanner=cameraObject.AddComponent<WebCamArucoManager>();scanner.ConfigureDisplay(preview);
-            scanner.OnMarkerDetected+=CameraDetected;scanner.OnMarkerLost+=CameraLost;scanner.OnScanFrameCompleted+=CameraFrame;
+            scanner.OnMarkerDetected+=CameraDetected;scanner.OnScanFrameCompleted+=CameraFrame;scanner.OnPicture+=SendPicture;SetSharing(false);
+        }
+        private static RawImage RivalImage(RectTransform parent)
+        {
+            var view=ArcaneMainMenu.Box("RivalViewport",parent,.03f,.04f,.97f,.96f,Color.clear);
+            var go=new GameObject("RivalPicture",typeof(RectTransform),typeof(RawImage));go.transform.SetParent(view,false);var image=go.GetComponent<RawImage>();image.raycastTarget=false;image.enabled=false;
+            ArcaneMainMenu.Rect(image.rectTransform,0,0,1,1);var fit=go.AddComponent<AspectRatioFitter>();fit.aspectMode=AspectRatioFitter.AspectMode.FitInParent;fit.aspectRatio=16f/9f;return image;
+        }
+        /// <summary>While choosing a team the camera is the main thing on screen; in a match it moves to the side.</summary>
+        private void Arrange()
+        {
+            bool picking=pickPanel.activeSelf,front=picking&&!listMode,rival=!picking&&Mode==PlayMode.Online;
+            cameraBox.SetParent(front?pickPanel.transform:sidebarBox,false);
+            if(front)ArcaneMainMenu.Rect(cameraBox,.12f,.30f,.685f,.92f);else if(rival)ArcaneMainMenu.Rect(cameraBox,.05f,.55f,.95f,.76f);else ArcaneMainMenu.Rect(cameraBox,.05f,.765f,.95f,.98f);
+            ArcaneMainMenu.Rect(detail,.07f,.16f,.93f,front?.96f:rival?.48f:.75f);
+            rivalBox.gameObject.SetActive(rival);share.gameObject.SetActive(rival);if(!rival)rivalLarge.SetActive(false);
+            listToggle.gameObject.SetActive(picking);listToggle.GetComponentInChildren<TMP_Text>().text=listMode?"KAMERAYLA SEÇ":"LİSTEDEN SEÇ";
+            foreach(var button in tabButtons)button.gameObject.SetActive(!front);pickInfo.gameObject.SetActive(!front);gallery.gameObject.SetActive(!front);
+        }
+        /// <summary>Off until the player asks for it, and off again when the room closes.</summary>
+        private void SetSharing(bool on)
+        {
+            scanner.SharePictures=on;share.GetComponentInChildren<TMP_Text>().text=on?"GÖRÜNTÜN GİDİYOR · KAPAT":"GÖRÜNTÜMÜ PAYLAŞ";
+            share.GetComponentInChildren<TMP_Text>().color=on?Green:ArcaneMainMenu.Gold;
+        }
+        private void SendPicture(byte[] jpeg){if(Mode==PlayMode.Online)Online?.SendPicture(jpeg);}
+        private void UpdateRivalCamera()
+        {
+            if(Online!=null&&Online.TryReceivePicture(out var jpeg))
+            {
+                if(rivalTexture==null)rivalTexture=new Texture2D(2,2,TextureFormat.RGB24,false);
+                if(rivalTexture.LoadImage(jpeg))
+                {
+                    rivalPictureAt=Time.unscaledTime;
+                    foreach(var view in new[]{rivalView,rivalLargeView}){view.texture=rivalTexture;view.GetComponent<AspectRatioFitter>().aspectRatio=(float)rivalTexture.width/rivalTexture.height;}
+                }
+            }
+            bool live=Online!=null&&Match!=null&&Time.unscaledTime-rivalPictureAt<3;
+            rivalView.enabled=rivalLargeView.enabled=live;if(!live)rivalLarge.SetActive(false);
+            rivalText.text=live?"":"Rakibin kamerasını paylaşmıyor";
+        }
+        private void UpdateCameraText()
+        {
+            bool failed=scanner.LastError.Length>0,silent=false;string text;
+            if(scanner.IsCameraRunning&&scanner.LastAnalysisTime<0){if(cameraWaitingSince<0)cameraWaitingSince=Time.unscaledTime;silent=Time.unscaledTime-cameraWaitingSince>4;}else cameraWaitingSince=-1;
+            int id=scanner.DetectedMarkerID;var card=id>=0?cards.FirstOrDefault(c=>c.cardID==id):null;
+            if(ArcaneTestMode.Enabled)text="Test modu açık · kamera kapalı";
+            else if(failed)text=scanner.LastError;
+            else if(silent)text="Kameradan görüntü gelmiyor. Başka bir uygulama kullanıyor olabilir.";
+            else if(!scanner.IsCameraRunning||scanner.LastAnalysisTime<0)text="Kamera açılıyor…";
+            else if(card!=null)text=CardAbilities.FormatCardName(card.cardName);
+            else text=Match!=null?"DİK saldır · YAN savun · TERS odaklan":"Kartını göster";
+            cameraText.text=text;cameraText.color=card!=null?Green:failed||silent?Red:Color.white;
+            cameraRetry.gameObject.SetActive(failed||silent);ArcaneUIHighlight.Show(cameraBox.gameObject,card!=null?ArcaneUIHighlight.Kind.Selected:ArcaneUIHighlight.Kind.None);
         }
         private void BuildStart()
         {
@@ -146,7 +222,7 @@ namespace CardGame.UI
         }
         private void BuildPicker()
         {
-            var root=Layer("PickPanel");pickPanel=root.gameObject;
+            var root=Layer("PickPanel",FieldWidth);pickPanel=root.gameObject;
             for(int i=0;i<Tabs.Length;i++)
             {
                 int index=i;float x=.02f+i*.154f;
@@ -161,7 +237,7 @@ namespace CardGame.UI
         }
         private void BuildMatch()
         {
-            var root=Layer("MatchPanel");matchPanel=root.gameObject;
+            var root=Layer("MatchPanel",FieldWidth);matchPanel=root.gameObject;
             prompt=ArcaneMainMenu.Label("PromptText",root,"",.02f,.462f,.785f,.538f,22,Color.white);
         }
         private RectTransform Overlay(string name,string heading)
@@ -189,7 +265,7 @@ namespace CardGame.UI
         {
             var root=Overlay("TrioRules","ÜÇE ÜÇ KURALLARI");rulesPanel=root.gameObject;
             string orders="EMİRLER\n\nSALDIRI\nSeçtiğin rakip karta ATK kadar vurur.\n\nSAVUNMA\nRakibin sonraki turunda hasarın yarısını alır, vurana ATK'sının yarısıyla karşılık verir. Üst üste iki tur savunamaz.\n\nODAK\nBu tur vurmaz. Sonraki saldırısı 2,5 kat vurur ve savunmayı deler. O zamana kadar hasar alırsa odağı bozulur.";
-            string flow="AKIŞ\n\nSırası gelen üç kartına emir verir, sonra uygular. Saldırılar soldan sağa yapılır.\n\nHedef düştüyse vuruş sıradaki rakibe gider.\n\nİlk turda saldırılar yarım güçtedir. İkinci oyuncunun en az canlı kartı bariyerle başlar.\n\n"+TrioMatch.ExhaustionTurn+". turdan sonra bütün kartlar her tur yorulur ve can kaybeder.\n\nTakımın toplam gücü en fazla "+TrioMatch.PowerBudget+" olabilir.";
+            string flow="AKIŞ\n\nEmri kartınla ver: kameraya DİK tutarsan saldırır, YAN çevirirsen savunur, TERS çevirirsen odaklanır. Düğmeler de çalışır.\n\nSırası gelen üç kartına emir verir, sonra uygular. Saldırılar soldan sağa yapılır.\n\nHedef düştüyse vuruş sıradaki rakibe gider.\n\nİlk turda saldırılar yarım güçtedir. İkinci oyuncunun en az canlı kartı bariyerle başlar.\n\n"+TrioMatch.ExhaustionTurn+". turdan sonra bütün kartlar her tur yorulur ve can kaybeder.\n\nTakımın toplam gücü en fazla "+TrioMatch.PowerBudget+" olabilir.";
             string abilities="YETENEKLER\n\n"+string.Join("\n\n",Tabs.Select(a=>CardAbilities.Label(a)+"\n"+CardAbilities.TrioHint(a)));
             var texts=new[]{orders,flow,abilities};
             for(int i=0;i<3;i++)ArcaneMainMenu.Label("Column"+i,root,texts[i],.06f+i*.30f,.18f,.34f+i*.30f,.78f,17,Color.white,TextAnchor.UpperLeft);
@@ -264,14 +340,14 @@ namespace CardGame.UI
             Online.PickingStarted+=ShowPicker;Online.MatchStarted+=()=>StartMatch(Online.Match);
             Online.RivalPlayed+=events=>playback.Enqueue(events);
         }
-        private void CloseRoom(){session++;connecting=false;room=null;if(Online!=null){Online.Dispose();Application.runInBackground=false;}Online=null;}
+        private void CloseRoom(){session++;connecting=false;room=null;if(Online!=null){Online.Dispose();Application.runInBackground=false;}Online=null;rivalPictureAt=-100;SetSharing(false);}
 
         // ───────────────────────── Team choice ─────────────────────────
         private void ShowPicker()
         {
             StopAllCoroutines();playing=aiThinking=false;Match=null;playback.Clear();team.Clear();scanGate.Lock();notice="";noticeUntil=0;feedback.Clear();
             startPanel.SetActive(false);matchPanel.SetActive(false);pickPanel.SetActive(true);sidebar.SetActive(true);confirm.gameObject.SetActive(false);
-            ShowDetail(null,0);RefreshPicker();
+            Arrange();ShowDetail(null,0);RefreshPicker();
         }
         private string NameOf(int side)
         {
@@ -337,7 +413,7 @@ namespace CardGame.UI
         public void StartMatch(TrioMatch match)
         {
             Match=match;playback.Clear();resultShown=false;aiming=selected=-1;notice="";noticeUntil=0;
-            startPanel.SetActive(false);pickPanel.SetActive(false);matchPanel.SetActive(true);sidebar.SetActive(true);confirm.gameObject.SetActive(true);
+            startPanel.SetActive(false);pickPanel.SetActive(false);matchPanel.SetActive(true);sidebar.SetActive(true);confirm.gameObject.SetActive(true);Arrange();
             for(int side=0;side<2;side++)for(int slot=0;slot<Size;slot++)
             {
                 if(views[side,slot]!=null)Destroy(views[side,slot].Root.gameObject);
@@ -553,22 +629,21 @@ namespace CardGame.UI
                 bool sealedTeam=Mode==PlayMode.Online&&Online!=null&&Online.State==TrioOnline.Phase.Sealed;
                 ready.interactable=!sealedTeam&&TrioMatch.IsValidTeam(team);randomTeam.interactable=!sealedTeam;
                 string power="GÜÇ "+team.Sum(TrioMatch.PowerOf)+" / "+TrioMatch.PowerBudget;
-                pickPrompt.text=sealedTeam?"Hazırsın. Rakibin takımını seçiyor…":Time.unscaledTime<noticeUntil?notice:team.Count==Size?power+"  •  HAZIRIM'a bas":power+"  •  "+(Size-team.Count)+" kart daha seç"+(scanner.IsCameraRunning?" ya da kameraya göster":"")+(Mode==PlayMode.Online&&Online!=null&&Online.RivalReady?"  •  Rakibin hazır":"");
+                pickPrompt.text=sealedTeam?"Hazırsın. Rakibin takımını seçiyor…":Time.unscaledTime<noticeUntil?notice:team.Count==Size?power+"  •  HAZIRIM'a bas":power+"  •  "+(Size-team.Count)+(listMode?" kart daha seç":" kart daha göster")+(Mode==PlayMode.Online&&Online!=null&&Online.RivalReady?"  •  Rakibin hazır":"");
             }
-            cameraBox.gameObject.SetActive(sidebar.activeSelf&&scanner.IsCameraRunning);
+            UpdateCameraText();UpdateRivalCamera();
         }
 
         // ───────────────────────── Camera ─────────────────────────
         private void CameraFrame(int count){scanGate.Frame(count,Time.unscaledTime);}
-        private void CameraLost(int id){scanGate.Lost();}
-        private void CameraDetected(int id,Vector2 position)
+                private void CameraDetected(int id,Vector2 position)
         {
             bool allowed=!Blocked&&(Picking||MyTurn);
-            if(!scanGate.Observe(id,Time.unscaledTime,allowed))return;
-            ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Scan);ShowCard(id);
+            if(!scanGate.Observe(id,Picking?0:scanner.DetectedDegrees,Time.unscaledTime,allowed,out var turn))return;
+            ArcaneUIAudio.Play(ArcaneUIAudio.Cue.Scan);ShowCard(id,turn);
         }
-        /// <summary>A card shown to the camera: joins the team, picks who gets an order, or becomes the target.</summary>
-        public void ShowCard(int id)
+        /// <summary>A card shown to the camera joins the team. In a match the way it is held is its order; while aiming, a rival card becomes the target.</summary>
+        public void ShowCard(int id,CardTurnGate.Turn turn=CardTurnGate.Turn.Upright)
         {
             if(Picking)
             {
@@ -583,7 +658,10 @@ namespace CardGame.UI
             int Find(int side)=>Enumerable.Range(0,Size).Where(i=>Match.Team(side)[i].Card.cardID==id&&Match.Team(side)[i].Alive).DefaultIfEmpty(-1).First();
             int slot=aiming>=0?Find(1-own):Find(own);int side=aiming>=0?1-own:own;
             if(slot<0){side=1-side;slot=Find(side);}
-            if(slot<0)Notice("Bu kart masada değil.");else ClickCard(side,slot);
+            if(slot<0){Notice("Bu kart masada değil.");return;}
+            if(side!=own){ClickCard(side,slot);return;}
+            var kind=turn==CardTurnGate.Turn.Sideways?TrioOrderKind.Defend:turn==CardTurnGate.Turn.UpsideDown?TrioOrderKind.Focus:TrioOrderKind.Attack;
+            Choose(own,slot,kind);if(kind==TrioOrderKind.Defend&&!Match.IsLegal(slot,TrioOrder.Defend))Notice("Bu kart üst üste iki tur savunamaz.");
         }
 
         // ───────────────────────── Shared drawing ─────────────────────────
@@ -616,7 +694,8 @@ namespace CardGame.UI
         private void OnDestroy()
         {
             CloseRoom();foreach(var sprite in portraits.Values)Destroy(sprite);
-            if(scanner!=null){scanner.OnMarkerDetected-=CameraDetected;scanner.OnMarkerLost-=CameraLost;scanner.OnScanFrameCompleted-=CameraFrame;}
+            if(scanner!=null){scanner.OnMarkerDetected-=CameraDetected;scanner.OnScanFrameCompleted-=CameraFrame;scanner.OnPicture-=SendPicture;}
+            if(rivalTexture!=null)Destroy(rivalTexture);
         }
     }
 }
