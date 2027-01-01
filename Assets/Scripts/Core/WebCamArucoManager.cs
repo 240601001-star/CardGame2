@@ -95,7 +95,11 @@ namespace CardGame.Core
         private float _doubtfulAt, _lastSeenAt;
         private Vector2 _lastPosition;
 
-        private bool permissionBusy, paused, started;
+        private bool permissionBusy, permissionDenied, paused, started;
+        // A camera that stays silent is reopened by itself, a little less often after every failed attempt.
+        private const float FirstRetryDelay = 4f, LongestRetryDelay = 12f;
+        private const string InterruptedText = "Kamera görüntüsü kesildi, yeniden açılıyor. Başka bir uygulama kullanıyor olabilir.";
+        private float _silence, _retryDelay = FirstRetryDelay;
         private float nextMobileAnalysis;
 
         private System.Collections.IEnumerator Start()
@@ -137,13 +141,13 @@ namespace CardGame.Core
             }
         }
 
-        public void RetryCamera() { if (isActiveAndEnabled && !permissionBusy) StartCoroutine(RequestCamera()); }
+        public void RetryCamera() { _retryDelay = FirstRetryDelay; if (isActiveAndEnabled && !permissionBusy) StartCoroutine(RequestCamera()); }
 
-        private System.Collections.IEnumerator RequestCamera()
+        private System.Collections.IEnumerator RequestCamera(bool keepMessage = false)
         {
             if (ArcaneTestMode.Enabled && !VisualExperimentOnly) { ValidationStatus = "Test Modu (Kamera kapalı)"; yield break; }
             if (permissionBusy || paused) yield break;
-            permissionBusy = true; _waitingForPermission = true; LastError = "";
+            permissionBusy = true; _waitingForPermission = true; _silence = 0; if (!keepMessage) LastError = "";
 #if UNITY_ANDROID && !UNITY_EDITOR
             if(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(UnityEngine.Android.Permission.Camera)){
                 bool answered=false;
@@ -157,11 +161,25 @@ namespace CardGame.Core
             if (!Application.HasUserAuthorization(UserAuthorization.WebCam)) yield return Application.RequestUserAuthorization(UserAuthorization.WebCam);
             bool granted = Application.HasUserAuthorization(UserAuthorization.WebCam);
 #endif
-            permissionBusy = false; _waitingForPermission = false;
+            permissionBusy = false; _waitingForPermission = false; permissionDenied = !granted;
             if (!granted) { SetError("Kamera izni verilmedi. Telefon ayarlarından kamera iznini açıp KAMERAYI DENE'ye bas."); yield break; }
             if (paused || !isActiveAndEnabled) yield break;
             ReleaseMobileCamera(); yield return null; StartCamera();
         }
+
+        /// <summary>Counts only time the game really ran, so returning from another window is not taken for a lost camera.</summary>
+        private void WatchCamera()
+        {
+            if (!started || permissionBusy || permissionDenied || (ArcaneTestMode.Enabled && !VisualExperimentOnly)) return;
+            if (IsCameraRunning && _webCamTex.didUpdateThisFrame) { _silence = 0; _retryDelay = FirstRetryDelay; return; }
+            _silence += Mathf.Min(Time.unscaledDeltaTime, .1f);
+            if (_silence < _retryDelay) return;
+            _retryDelay = Mathf.Min(_retryDelay * 2, LongestRetryDelay);
+            if (LastError.Length == 0) { LastError = InterruptedText; Debug.LogWarning("[WebCamScanner] Camera went silent; reopening it."); }
+            StartCoroutine(RequestCamera(true));
+        }
+
+        private void MarkAnalyzed() { LastAnalysisTime = Time.unscaledTime; LastError = ""; }
 
         private void OnApplicationPause(bool value)
         {
@@ -187,6 +205,7 @@ namespace CardGame.Core
 
         private void StartCamera()
         {
+            if (paused || _webCamTex != null) return; // left meanwhile, or another request was faster
             try
             {
                 WebCamDevice[] devices = WebCamTexture.devices;
@@ -198,6 +217,7 @@ namespace CardGame.Core
                 string device = devices[selected].name;
                 _webCamTex = new WebCamTexture(device, requestedWidth, requestedHeight, requestedFPS);
                 _webCamTex.Play();
+                Screen.sleepTimeout = SleepTimeout.NeverSleep; // cards are shown without touching the screen
                 _lastFreshFrame = Time.unscaledTime;
                 ValidationStatus = "Waiting for first frame";
             }
@@ -208,6 +228,7 @@ namespace CardGame.Core
         {
             if (paused) return;
             FinishReading();
+            WatchCamera();
             if (!IsCameraRunning)
             {
                 if (displayImage != null) displayImage.enabled = false;
@@ -269,7 +290,7 @@ namespace CardGame.Core
             if (_pixels == null || _pixels.Length != srcW * srcH) _pixels = new Color32[srcW * srcH];
             _webCamTex.GetPixels32(_pixels);
             OnColorFrameReady?.Invoke(_pixels, srcW, srcH, _webCamTex.videoVerticallyMirrored, _webCamTex.videoRotationAngle);
-            if (VisualExperimentOnly) { LastAnalysisTime = Time.unscaledTime; return; }
+            if (VisualExperimentOnly) { MarkAnalyzed(); return; }
 
             if (useVisualRecognition)
             {
@@ -311,7 +332,7 @@ namespace CardGame.Core
             var done = _reading; _reading = null;
             if (done.IsFaulted) { SetError(done.Exception.GetBaseException().Message); InvalidateDetection(); return; }
             if (_readingGeneration != _generation || !IsCameraRunning) return; // belongs to a camera that was closed meanwhile
-            LastAnalysisTime = Time.unscaledTime;
+            MarkAnalyzed();
             if (_picture != null && SharePictures) OnPicture?.Invoke(_picture);
             if (_visualDetections.Count == 0 && allowArucoFallback && _pixels.Length == _readW * _readH) { DetectAruco(_readW, _readH); return; }
             if (_readingBulk) PublishAll(); else PublishOne();
@@ -375,7 +396,7 @@ namespace CardGame.Core
                 }
             _detector.Detect(_gray, w, h, Mathf.Max(3, adaptiveBlockSize) | 1, adaptiveC,
                 Mathf.Max(50, minContourArea), Mathf.Clamp(maxContourAreaFraction, 0.01f, 0.9f), _detections);
-            LastAnalysisTime = Time.unscaledTime;
+            MarkAnalyzed();
             frameIDs.Clear();
             foreach (var found in _detections) frameIDs.Add(found.ID);
             OnMarkersFrameCompleted?.Invoke(frameIDs.AsReadOnly());
@@ -411,12 +432,12 @@ namespace CardGame.Core
 
         private void SetError(string error)
         {
+            if (LastError != error) Debug.LogError("[WebCamAruco] " + error);
             LastError = error;
             ValidationStatus = "Camera/detection error";
-            Debug.LogError("[WebCamAruco] " + error);
         }
 
-        private void OnDisable() { InvalidateDetection(); if (CardGame.UI.ArcaneMobile.Enabled) ReleaseMobileCamera(); }
+        private void OnDisable() { Screen.sleepTimeout = SleepTimeout.SystemSetting; InvalidateDetection(); if (CardGame.UI.ArcaneMobile.Enabled) ReleaseMobileCamera(); }
 
         private void OnDestroy()
         {

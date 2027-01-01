@@ -129,7 +129,7 @@ namespace CardGame.UI
             {
                 var camera = FindCamera();
                 Set(scanStatusText, _game.GetMarkerStatus(camera != null ? camera.DetectedMarkerID : -1) +
-                    (camera == null || !camera.IsCameraRunning ? "\nKamera bekleniyor / kullanılamıyor." : ""));
+                    (camera == null || !camera.IsCameraRunning || camera.LastError.Length > 0 ? "\n" + (camera != null && camera.LastError.Length > 0 ? camera.LastError : "Kamera açılıyor…") : ""));
             }
         }
         private void BuildGuidance()
@@ -164,7 +164,7 @@ namespace CardGame.UI
             guidanceButton.GetComponentInChildren<TMP_Text>().text=ArcaneGuidance.ButtonLabel;
             bool scanning=_game.State==DuelState.WaitingForPlayer1Card||_game.State==DuelState.WaitingForPlayer2Card;
             bool tactics=_game.State==DuelState.WaitingForPlayer1Tactic||_game.State==DuelState.WaitingForPlayer2Tactic;
-            var camera=FindCamera();bool unavailable=camera==null||!camera.IsCameraRunning;
+            var camera=FindCamera();bool unavailable=camera==null||!camera.IsCameraRunning||camera.LastError.Length>0;
             if(ArcaneTestMode.Enabled)
             {
                 cameraToggle.gameObject.SetActive(false);
@@ -178,7 +178,7 @@ namespace CardGame.UI
             cameraToggle.GetComponentInChildren<TMP_Text>().text=unavailable?"KAMERA · !":previewOpen?"KAMERAYI GİZLE":"KAMERA";
             if(scannerPanel!=null)scannerPanel.SetActive((scanning&&_game.AwaitingCardRemoval)||((scanning||tactics)&&(help||previewOpen)));
             if(tacticGuidePanel!=null)tacticGuidePanel.SetActive(tactics&&help);
-            if(!help){Set(scannerCaption,_game.AwaitingCardRemoval?"OYUNCU DEĞİŞİMİ":tactics?"TAKTİK":"KAMERA");Set(scanStatusText,scanning&&unavailable?"Kamera kullanılamıyor":"");}
+            if(!help){Set(scannerCaption,_game.AwaitingCardRemoval?"OYUNCU DEĞİŞİMİ":tactics?"TAKTİK":"KAMERA");Set(scanStatusText,scanning&&unavailable?(camera!=null&&camera.LastError.Length>0?camera.LastError:"Kamera açılıyor…"):"");}
             if(scanStatusText!=null)scanStatusText.transform.parent.gameObject.SetActive(help||(scanning&&unavailable));
             foreach(var text in quietHints)text.gameObject.SetActive(help);
         }

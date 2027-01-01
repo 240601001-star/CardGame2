@@ -63,7 +63,6 @@ namespace CardGame.UI
         private TMP_Text cameraText;
         private Button cameraRetry,listToggle;
         private bool listMode;
-        private float cameraWaitingSince=-1;
         // The other player's camera, online only
         private RectTransform rivalBox;
         private GameObject rivalLarge;
@@ -120,7 +119,7 @@ namespace CardGame.UI
             var aspect=go.AddComponent<AspectRatioFitter>();aspect.aspectMode=AspectRatioFitter.AspectMode.FitInParent;aspect.aspectRatio=16f/9f;
             var strip=ArcaneMainMenu.Box("CameraTextStrip",cameraBox,.03f,.04f,.97f,.22f,new Color(0,0,0,.72f));var stripImage=strip.GetComponent<Image>();stripImage.sprite=null;stripImage.color=new Color(0,0,0,.72f);
             cameraText=ArcaneMainMenu.Label("CameraText",strip,"",.02f,0,.98f,1,19,Color.white);
-            cameraRetry=ArcaneMainMenu.Action("CameraRetryButton",cameraBox,"YENİDEN DENE",.25f,.40f,.75f,.62f,()=>{cameraWaitingSince=-1;scanner.RetryCamera();});
+            cameraRetry=ArcaneMainMenu.Action("CameraRetryButton",cameraBox,"YENİDEN DENE",.25f,.40f,.75f,.62f,()=>scanner.RetryCamera());
             rivalBox=ArcaneMainMenu.Box("RivalCameraBox",box,.05f,.765f,.95f,.98f,Color.black);rivalView=RivalImage(rivalBox);
             rivalText=ArcaneMainMenu.Label("RivalCameraText",rivalBox,"",.06f,.1f,.94f,.9f,16,Dim);
             rivalBox.GetComponent<Image>().raycastTarget=true;rivalBox.gameObject.AddComponent<Button>().onClick.AddListener(()=>{if(rivalView.enabled){rivalLarge.transform.SetAsLastSibling();rivalLarge.SetActive(true);}});
@@ -176,17 +175,15 @@ namespace CardGame.UI
         }
         private void UpdateCameraText()
         {
-            bool failed=scanner.LastError.Length>0,silent=false;string text;
-            if(scanner.IsCameraRunning&&scanner.LastAnalysisTime<0){if(cameraWaitingSince<0)cameraWaitingSince=Time.unscaledTime;silent=Time.unscaledTime-cameraWaitingSince>4;}else cameraWaitingSince=-1;
+            bool failed=scanner.LastError.Length>0;string text;
             int id=scanner.DetectedMarkerID;var card=id>=0?cards.FirstOrDefault(c=>c.cardID==id):null;
             if(ArcaneTestMode.Enabled)text="Test modu açık · kamera kapalı";
-            else if(failed)text=scanner.LastError;
-            else if(silent)text="Kameradan görüntü gelmiyor. Başka bir uygulama kullanıyor olabilir.";
+            else if(failed)text=Match!=null?"Kamera kesildi, açılıyor…":scanner.LastError;
             else if(!scanner.IsCameraRunning||scanner.LastAnalysisTime<0)text="Kamera açılıyor…";
             else if(card!=null)text=CardAbilities.FormatCardName(card.cardName);
             else text=Match!=null?"DİK saldır · YAN savun · TERS odaklan":"Kartını göster";
-            cameraText.text=text;cameraText.color=card!=null?Green:failed||silent?Red:Color.white;
-            cameraRetry.gameObject.SetActive(failed||silent);ArcaneUIHighlight.Show(cameraBox.gameObject,card!=null?ArcaneUIHighlight.Kind.Selected:ArcaneUIHighlight.Kind.None);
+            cameraText.text=text;cameraText.color=card!=null?Green:failed?Red:Color.white;
+            cameraRetry.gameObject.SetActive(failed);ArcaneUIHighlight.Show(cameraBox.gameObject,card!=null?ArcaneUIHighlight.Kind.Selected:ArcaneUIHighlight.Kind.None);
         }
         private void BuildStart()
         {
