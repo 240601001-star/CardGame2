@@ -44,6 +44,7 @@ namespace CardGame.UI
                     if (deviceIndex >= devices.Length) deviceIndex = -1;
                 }
                 ArcaneCameraPreferences.PreferredDevice = deviceIndex < 0 ? "" : devices[deviceIndex].name;
+                WebCamArucoManager.ReleaseSharedCameraNow();
                 Refresh();
             });
 
