@@ -219,7 +219,8 @@ namespace CardGame.UI
             var own=Match.GetPlayer(Match.CurrentPlayer);
             if(Match.PhysicalMode)
             {
-                if(!scanner.IsCameraRunning)return string.IsNullOrEmpty(scanner.LastError)?"Kamera bekleniyor…":"Kamera açılamadı · MENÜ'den yeniden dene";
+                if(scanner.LastError.Length>0)return "Kamera kesildi, yeniden açılıyor…";
+                if(!scanner.IsCameraRunning)return "Kamera bekleniyor…";
                 if(severalCards)return "Aynı anda tek kart göster";
             }
             if(Match.PendingDrawCount>0)return "Destenden "+Match.PendingDrawCount+" kart çek, tek tek okut";
@@ -786,10 +787,10 @@ namespace CardGame.UI
             UpdateHold();UpdateShortcuts();
             scanner.BulkRegistrationMode=Match==null&&CanScan;
             if(!CanScan){scanGate.Lock();bulkGate.Reset();return;}
-            if(!scanner.IsCameraRunning)
+            if(!scanner.IsCameraRunning||scanner.LastError.Length>0)
             {
                 bulkGate.Reset();scanGate.Lock();
-                if(Match==null)setupMessage.text=string.IsNullOrEmpty(scanner.LastError)?"Kamera bekleniyor…":"Kamera kullanılamıyor: "+scanner.LastError;
+                if(Match==null)setupMessage.text=string.IsNullOrEmpty(scanner.LastError)?"Kamera bekleniyor…":scanner.LastError;
                 return;
             }
             if(scanner.LastAnalysisTime<0||Time.unscaledTime-scanner.LastAnalysisTime>scanner.VisibilityTimeout){bulkGate.Reset();scanGate.Lock();}
