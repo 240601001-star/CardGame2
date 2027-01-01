@@ -33,6 +33,7 @@ namespace CardGame.UI
         {
             allCards = Resources.LoadAll<CardData>("Cards").OrderBy(c => c.cardID).ToArray();
             var bg = ArcaneMainMenu.Box("CollectionRoot", root, 0, 0, 1, 1, Color.clear);
+            bg.gameObject.AddComponent<ArcanePanelTransition>();
 
             ArcaneMainMenu.Label("Title", bg, "KART KOLEKSİYONU (50 KART)", 0.04f, 0.89f, 0.80f, 0.97f, 26, ArcaneMainMenu.Gold, TextAnchor.MiddleLeft);
             ArcaneMainMenu.Action("CloseCol", bg, "KAPAT", 0.84f, 0.89f, 0.96f, 0.97f, () => Destroy(gameObject));

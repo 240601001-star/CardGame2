@@ -11,6 +11,7 @@ namespace CardGame.UI
         private bool lastMobile;
         private bool applying;
         private bool dirty = true;
+        private bool normalizedImages;
 
         private void OnEnable() { dirty = true; }
         private void Start() { Apply(); }
@@ -50,6 +51,13 @@ namespace CardGame.UI
                         var safe = safeChild.GetComponent<ArcaneResponsiveSafeArea>();
                         if (safe == null) safe = safeChild.gameObject.AddComponent<ArcaneResponsiveSafeArea>();
                         safe.ApplyNow();
+                        LiftBackgroundTint(safeChild);
+                    }
+                    LiftBackgroundTint(transform);
+                    if (!normalizedImages)
+                    {
+                        normalizedImages = true;
+                        NormalizeImages(transform);
                     }
                 }
                 dirty = false;
@@ -57,6 +65,43 @@ namespace CardGame.UI
             finally
             {
                 applying = false;
+            }
+        }
+
+        private static void LiftBackgroundTint(Transform root)
+        {
+            var bg = root.Find("Background");
+            if (bg == null) return;
+            var img = bg.GetComponent<Image>();
+            if (img == null || img.sprite == null || img.sprite.name != "Leather") return;
+            if (img.color.r < 0.35f && img.color.g < 0.35f && img.color.b < 0.35f)
+                img.color = new Color(0.82f, 0.80f, 0.78f, img.color.a);
+            ArcaneUIFactory.ApplyCoverAspect(bg.gameObject, 16f / 9f);
+        }
+
+        private static void NormalizeImages(Transform root)
+        {
+            var images = root.GetComponentsInChildren<Image>(true);
+            for (int i = 0; i < images.Length; i++)
+            {
+                var img = images[i];
+                if (img == null || img.sprite == null) continue;
+                string sname = img.sprite.name;
+                if (sname == "Leather")
+                {
+                    if (img.color.r < 0.35f && img.color.g < 0.35f && img.color.b < 0.35f)
+                        img.color = new Color(0.82f, 0.80f, 0.78f, img.color.a);
+                    ArcaneUIFactory.ApplyCoverAspect(img.gameObject, 16f / 9f);
+                }
+                else if (img.sprite.border != Vector4.zero && img.type == Image.Type.Simple)
+                {
+                    img.type = Image.Type.Sliced;
+                }
+                else if (sname.StartsWith("Brand") || sname.StartsWith("Divider") || sname.StartsWith("Tactic") ||
+                         sname.StartsWith("Icon") || sname.StartsWith("ATKBadge"))
+                {
+                    img.preserveAspect = true;
+                }
             }
         }
     }

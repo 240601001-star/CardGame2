@@ -99,7 +99,7 @@ namespace CardGame.UI
         {
             cards=Resources.LoadAll<CardData>("Cards").OrderBy(c=>c.cardID).ToArray();
             var root=ArcaneMainMenu.CreateCanvas("TrioCanvas",10);root.SetParent(transform,false);
-            ArcaneUIFactory.FullBackdrop("Background",root,ArcaneMainMenu.Ink);canvas=ArcaneUIFactory.SafeContent(root);
+            ArcaneUIFactory.FullBackdrop("Background",root,new Color(0.68f,0.66f,0.64f,1f),true);canvas=ArcaneUIFactory.SafeContent(root);
             title=ArcaneMainMenu.Label("TurnInfo",canvas,"",.02f,.93f,.70f,.99f,20,ArcaneMainMenu.Gold,TextAnchor.MiddleLeft);
             ArcaneUIFactory.Quiet(ArcaneMainMenu.Action("TableMenuButton",canvas,"MENÜ",Mobile?.82f:.86f,Mobile?.925f:.93f,.98f,Mobile?.998f:.99f,OpenMenu));
             BuildSidebar();BuildStart();BuildPicker();BuildMatch();BuildJoin();BuildMenu();BuildRules();

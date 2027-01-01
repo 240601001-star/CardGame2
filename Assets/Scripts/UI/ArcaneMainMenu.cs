@@ -35,8 +35,11 @@ namespace CardGame.UI
             volume.onValueChanged.AddListener(value=>{volumeValue.text=Mathf.RoundToInt(value*100)+"%";AudioListener.volume=value;});
             PolishVolumeSlider();BindPhoneLobby();
             var leftRoot = modesButton.transform.parent;
+            modesButton.GetComponentInChildren<TMP_Text>(true).text = "OYNA";
+            settingsButton.GetComponentInChildren<TMP_Text>(true).text = "AYARLAR";
+            quitButton.GetComponentInChildren<TMP_Text>(true).text = "ÇIKIŞ";
             Rect(modesButton.GetComponent<RectTransform>(), .075f, .55f, .39f, .635f);
-            Action("CollectionButton", leftRoot, "KART KOLEKSİYONU", .075f, .44f, .39f, .525f, () => ArcaneCollectionPanel.Open(transform));
+            Action("CollectionButton", leftRoot, "KOLEKSİYON", .075f, .44f, .39f, .525f, () => ArcaneCollectionPanel.Open(transform));
             Rect(settingsButton.GetComponent<RectTransform>(), .075f, .33f, .39f, .415f);
             Rect(quitButton.GetComponent<RectTransform>(), .075f, .22f, .39f, .305f);
             ArcaneUIFactory.Quiet(Action("DeveloperButton", leftRoot, "GELİŞTİRİCİ", .16f, .055f, .305f, .11f, ShowDeveloper));

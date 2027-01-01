@@ -31,6 +31,7 @@ namespace CardGame.UI
             }
 
             var panel = ArcaneMainMenu.Box("CamSettingsPanel", root, 0.20f, 0.16f, 0.80f, 0.84f, ArcaneMainMenu.Panel);
+            panel.gameObject.AddComponent<ArcanePanelTransition>();
 
             ArcaneMainMenu.Label("Title", panel, "KAMERA VE TANIMA AYARLARI", 0.06f, 0.82f, 0.94f, 0.95f, 26, ArcaneMainMenu.Gold);
 

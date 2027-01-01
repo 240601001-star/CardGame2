@@ -43,6 +43,7 @@ namespace CardGame.UI
             toolsToggleButton.GetComponentInChildren<TMP_Text>().fontSize = 16;
 
             toolsDrawer = ArcaneMainMenu.Box("TestToolsDrawer", testRoot.transform, 0.32f, 0.46f, 0.68f, 0.90f, ArcaneMainMenu.Panel).gameObject;
+            toolsDrawer.AddComponent<ArcanePanelTransition>();
             toolsDrawer.GetComponent<Image>().raycastTarget = true;
             aiButton = ArcaneMainMenu.Action("ToggleAIButton", toolsDrawer.transform, "", 0.06f, 0.80f, 0.94f, 0.94f, () =>
             {
@@ -82,6 +83,7 @@ namespace CardGame.UI
             });
 
             pickerPanel = ArcaneMainMenu.Box("TestCardPicker", testRoot.transform, 0.14f, 0.09f, 0.86f, 0.39f, ArcaneMainMenu.Panel).gameObject;
+            pickerPanel.AddComponent<ArcanePanelTransition>();
             pickerPanel.GetComponent<Image>().raycastTarget = true;
             pickerHeader = ArcaneMainMenu.Label("PickerHeader", pickerPanel.transform, "KARTINI SEÇ", 0.03f, 0.80f, 0.82f, 0.96f, 18, ArcaneMainMenu.Gold, TextAnchor.MiddleLeft);
             ArcaneMainMenu.Action("HidePickerButton", pickerPanel.transform, "GİZLE ▼", 0.84f, 0.80f, 0.98f, 0.96f, () =>
@@ -97,6 +99,7 @@ namespace CardGame.UI
                 RefreshDrawers();
             });
             logPanel = ArcaneMainMenu.Box("TestMiniLog", testRoot.transform, 0.02f, 0.09f, 0.34f, 0.34f, new Color(0.06f, 0.06f, 0.08f, 0.95f)).gameObject;
+            logPanel.AddComponent<ArcanePanelTransition>();
             logPanel.GetComponent<Image>().raycastTarget = true;
             ArcaneMainMenu.Label("LogTitle", logPanel.transform, "SAVAŞ GÜNLÜĞÜ", 0.05f, 0.82f, 0.78f, 0.96f, 14, ArcaneMainMenu.Gold, TextAnchor.MiddleLeft);
             ArcaneMainMenu.Action("CloseLogBtn", logPanel.transform, "×", 0.82f, 0.82f, 0.96f, 0.96f, () => { logOpen = false; RefreshDrawers(); });

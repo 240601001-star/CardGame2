@@ -27,6 +27,7 @@ namespace CardGame.UI
         private void Build(Transform root)
         {
             var bg = ArcaneMainMenu.Box("TestHubRoot", root, 0, 0, 1, 1, Color.clear);
+            bg.gameObject.AddComponent<ArcanePanelTransition>();
 
             ArcaneMainMenu.Label("Title", bg, "HIZLI TEST · KAMERASIZ STÜDYO", 0.04f, 0.89f, 0.80f, 0.97f, 28, ArcaneMainMenu.Gold, TextAnchor.MiddleLeft);
             ArcaneMainMenu.Action("CloseHub", bg, "KAPAT", 0.83f, 0.89f, 0.96f, 0.97f, () => Destroy(gameObject));

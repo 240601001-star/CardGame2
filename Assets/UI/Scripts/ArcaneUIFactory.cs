@@ -45,7 +45,15 @@ namespace CardGame.UI
             go.GetComponent<ArcaneResponsiveSafeArea>().ApplyNow();
             return go.transform;
         }
-        public static RectTransform FullBackdrop(string name,Transform canvas,Color color)
+        public static void ApplyCoverAspect(GameObject go,float ratio=16f/9f)
+        {
+            if(go==null)return;
+            var fit=go.GetComponent<AspectRatioFitter>();
+            if(fit==null)fit=go.AddComponent<AspectRatioFitter>();
+            fit.aspectMode=AspectRatioFitter.AspectMode.EnvelopeParent;
+            fit.aspectRatio=ratio;
+        }
+        public static RectTransform FullBackdrop(string name,Transform canvas,Color color,bool textured=false)
         {
             var go=new GameObject(name,typeof(RectTransform),typeof(Image));
             go.transform.SetParent(canvas,false);
@@ -53,6 +61,7 @@ namespace CardGame.UI
             var rect=go.GetComponent<RectTransform>();
             Rect(rect,0,0,1,1);
             var img=go.GetComponent<Image>();
+            if(textured && ArcaneUITheme.Current!=null){img.sprite=ArcaneUITheme.Current.Get("Leather");img.type=Image.Type.Simple;img.preserveAspect=false;ApplyCoverAspect(go,16f/9f);}
             img.color=color;
             img.raycastTarget=true;
             return rect;
@@ -64,8 +73,8 @@ namespace CardGame.UI
             bool primitive=name=="Divider"||name=="GoldLine"||name=="Fill"||name=="Cost"||name=="Checkmark"||name=="Portrait"||name=="Checkbox";
             if(tint.a==0){image.sprite=null;image.color=Color.clear;}
             else if(primitive){image.sprite=null;image.color=tint;}
-            else if(name.Contains("Background")){image.sprite=Theme.Get("Leather");image.type=Image.Type.Simple;image.color=new Color(.22f,.21f,.21f,tint.a);}
-            else{image.color=new Color(1,1,1,tint.a);}
+            else if(name.Contains("Background")){image.sprite=Theme.Get("Leather");image.type=Image.Type.Simple;image.color=new Color(.82f,.80f,.78f,tint.a);ApplyCoverAspect(go,16f/9f);}
+            else{image.color=new Color(1,1,1,tint.a);if(image.sprite!=null && image.sprite.border!=Vector4.zero)image.type=Image.Type.Sliced;}
             return rect;
         }
         public static TMP_Text Label(string name,Transform parent,string value,float x0,float y0,float x1,float y1,int size,Color color,TextAnchor align=TextAnchor.MiddleCenter)
@@ -95,6 +104,12 @@ namespace CardGame.UI
             text.font=Theme.bodyFont;text.fontStyle=FontStyles.Normal;text.enableAutoSizing=true;
             text.fontSize=24;text.fontSizeMax=24;text.fontSizeMin=10;
             text.margin=new Vector4(6,2,6,2);text.alignment=TextAlignmentOptions.Center;text.overflowMode=TextOverflowModes.Ellipsis;
+            var btnImg=button.GetComponent<Image>();
+            if(btnImg!=null && btnImg.sprite!=null){
+                if(btnImg.sprite.border!=Vector4.zero)btnImg.type=Image.Type.Sliced;
+                else if(btnImg.sprite.name.StartsWith("Tactic")||btnImg.sprite.name.StartsWith("Icon"))btnImg.preserveAspect=true;
+            }
+            if(Application.isPlaying && button.GetComponent<ArcaneButtonJuice>()==null)button.gameObject.AddComponent<ArcaneButtonJuice>();
         }
         public static GameObject Module(GameObject prefab,string name,Transform parent,float x0,float y0,float x1,float y1)
         {var go=Clone(prefab,parent);go.name=name;Rect(go.GetComponent<RectTransform>(),x0,y0,x1,y1);return go;}

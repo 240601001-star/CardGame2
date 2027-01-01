@@ -83,7 +83,7 @@ namespace CardGame.UI
         {
             if(canvas!=null)return;
             var rootCanvas=ArcaneMainMenu.CreateCanvas("MultiCardCanvas",10);rootCanvas.SetParent(transform,false);
-            ArcaneUIFactory.FullBackdrop("Background",rootCanvas,ArcaneMainMenu.Ink);
+            ArcaneUIFactory.FullBackdrop("Background",rootCanvas,new Color(0.68f,0.66f,0.64f,1f),true);
             canvas=ArcaneUIFactory.SafeContent(rootCanvas);
             float right=ArcaneMobile.Enabled?.70f:.80f,side=right+.015f;
             turnInfo=ArcaneMainMenu.Label("TurnInfo",canvas,"",.02f,.93f,.45f,.985f,20,ArcaneMainMenu.Gold,TextAnchor.MiddleLeft);
@@ -636,6 +636,7 @@ namespace CardGame.UI
             testToolsToggle.GetComponentInChildren<TMP_Text>().fontSize = 15;
 
             testToolbar = ArcaneMainMenu.Box("DigitalTestToolbar", canvas, 0.46f, 0.44f, 0.78f, 0.91f, ArcaneMainMenu.Panel).gameObject;
+            testToolbar.AddComponent<ArcanePanelTransition>();
             testToolbar.GetComponent<Image>().raycastTarget = true;
             testAiButton = ArcaneMainMenu.Action("DT_AI", testToolbar.transform, "", 0.06f, 0.84f, 0.94f, 0.96f, () =>
             {
@@ -668,6 +669,7 @@ namespace CardGame.UI
 
             // Collapsible Combat Log panel
             combatLogPanel = ArcaneMainMenu.Box("CombatLogPanel", canvas, 0.42f, 0.46f, 0.80f, 0.835f, new Color(0.06f, 0.06f, 0.08f, 0.95f)).gameObject;
+            combatLogPanel.AddComponent<ArcanePanelTransition>();
             combatLogPanel.GetComponent<Image>().raycastTarget = true;
             ArcaneMainMenu.Label("CLTitle", combatLogPanel.transform, "SAVAŞ GÜNLÜĞÜ", 0.05f, 0.84f, 0.80f, 0.96f, 16, ArcaneMainMenu.Gold, TextAnchor.MiddleLeft);
             ArcaneMainMenu.Action("CLClose", combatLogPanel.transform, "×", 0.84f, 0.84f, 0.96f, 0.96f, () => { combatLogOpen = false; RefreshDrawers(); });
